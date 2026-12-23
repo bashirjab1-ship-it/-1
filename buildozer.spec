@@ -7,8 +7,7 @@ source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
 
 # المتطلبات الأساسية (تم تثبيت الإصدارات لتجنب التنزيلات غير الضرورية)
-requirements = python3==3.10.12,hostpython3==3.10.12,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi==0.4.2,plyer,reportlab,Pillow
-
+requirements = python3,hostpython3,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer,reportlab
 orientation = portrait
 fullscreen = 0
 
@@ -35,5 +34,4 @@ pypi_index_url = https://pypi.tuna.tsinghua.edu.cn/simple
 p4a.source_dir = ./.buildozer/android/platform/python-for-android
 p4a.branch = develop
 
-[buildozer]
 log_level = 2
