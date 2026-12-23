@@ -23,7 +23,10 @@ android.skip_update = False
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.gradle_dependencies = androidx.core:core:1.12.0
 
-# ✅ استخدام النسخة المحلية من python-for-android التي سنجلبها في الـ workflow
+# ✅ مرآة PyPI: حل مشكلة HTTP 403
+pypi_index_url = https://pypi.tuna.tsinghua.edu.cn/simple
+
+# ✅ استخدام النسخة المحلية من python-for-android
 p4a.source_dir = ./.buildozer/android/platform/python-for-android
 p4a.branch = develop
 
