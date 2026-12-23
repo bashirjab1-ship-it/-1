@@ -25,8 +25,5 @@ android.gradle_dependencies = androidx.core:core:1.12.0
 
 pypi_index_url = https://pypi.tuna.tsinghua.edu.cn/simple
 
-p4a.source_dir = ./.buildozer/android/platform/python-for-android
-p4a.branch = develop
-
 [buildozer]
 log_level = 2
