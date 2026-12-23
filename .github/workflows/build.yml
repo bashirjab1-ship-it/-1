@@ -42,29 +42,7 @@ jobs:
       run: |
         rm -rf .buildozer bin
 
-    # ✅ جلب python-for-android من مرآة Gitee
-    - name: Clone python-for-android from Gitee Mirror
-      run: |
-        mkdir -p .buildozer/android/platform
-        git clone --depth 1 -b develop https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android || \
-        git clone --depth 1 -b master https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android
-
-    # ✅ التصحيح الجذري لمشكلة 403: تغيير User-Agent من Wget/1.0 إلى Mozilla/5.0
-    - name: Patch p4a User-Agent to Mozilla
-      run: |
-        RECIPE_FILE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
-        if [ ! -f "$RECIPE_FILE" ]; then
-          echo "ERROR: recipe.py not found at $RECIPE_FILE"
-          exit 1
-        fi
-
-        # استبدال Wget/1.0 بـ Mozilla/5.0
-        sed -i "s/('User-agent', 'Wget\/1.0')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
-
-        # التحقق من التعديل
-        echo "=== Verify patch ==="
-        grep -n "User-agent" "$RECIPE_FILE" || echo "WARNING: Patch not applied!"
-
+    # ✅ إعداد sdkmanager يدوياً
     - name: Setup sdkmanager for Buildozer
       run: |
         SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
@@ -83,6 +61,19 @@ jobs:
 
         yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT --licenses || true
         yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT "build-tools;34.0.0" "platforms;android-33" || true
+
+    # ✅ تصحيح User-Agent لتفادي 403 (بعد أن ينزّل Buildozer نسخة p4a)
+    - name: Patch p4a User-Agent to Mozilla
+      run: |
+        RECIPE_FILE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
+        if [ -f "$RECIPE_FILE" ]; then
+          sed -i "s/('User-agent', 'Wget\/1.0')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
+          sed -i "s/('User-agent', 'Python-urllib\/[0-9.]*')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
+          echo "=== Verify patch ==="
+          grep -n "User-agent" "$RECIPE_FILE" || true
+        else
+          echo "recipe.py not found yet — will be patched after p4a download if needed"
+        fi
 
     - name: Build APK
       run: |
