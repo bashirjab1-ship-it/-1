@@ -1,12 +1,12 @@
 [app]
-title = النظام المحاسبي
+title = النظام المحاسبي تخليص
 package.name = hssystem
 package.domain = org.example
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
 
-requirements = python3==3.10.12,hostpython3==3.10.12,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer,reportlab,Pillow
+requirements = python3==3.10.12,hostpython3==3.10.12,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi==0.4.2,plyer,reportlab,Pillow
 
 orientation = portrait
 fullscreen = 0
@@ -22,6 +22,10 @@ android.build_tools_version = 34.0.0
 android.skip_update = False
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.gradle_dependencies = androidx.core:core:1.12.0
+
+# ✅ استخدام النسخة المحلية من python-for-android التي سنجلبها في الـ workflow
+p4a.source_dir = ./.buildozer/android/platform/python-for-android
+p4a.branch = develop
 
 [buildozer]
 log_level = 2
