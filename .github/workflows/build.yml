@@ -49,8 +49,8 @@ jobs:
         git clone --depth 1 -b develop https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android || \
         git clone --depth 1 -b master https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android
 
-    # ✅ التصحيح الجذري لمشكلة 403: تعديل دالة download_file في recipe.py
-    - name: Patch p4a recipe.py to add User-Agent
+    # ✅ التصحيح الجذري لمشكلة 403: تغيير User-Agent من Wget/1.0 إلى Mozilla/5.0
+    - name: Patch p4a User-Agent to Mozilla
       run: |
         RECIPE_FILE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
         if [ ! -f "$RECIPE_FILE" ]; then
@@ -58,34 +58,12 @@ jobs:
           exit 1
         fi
 
-        python3 - <<'PYEOF'
-        path = ".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
+        # استبدال Wget/1.0 بـ Mozilla/5.0
+        sed -i "s/('User-agent', 'Wget\/1.0')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
 
-        # إضافة import urllib إذا لم يكن موجودًا
-        if "import urllib.request" not in content:
-            content = "import urllib.request\n" + content
-
-        # حقن opener يحمل User-Agent قبل استدعاء urlretrieve
-        patch_code = """                    opener = urllib.request.build_opener()
-                    opener.addheaders = [('User-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')]
-                    urllib.request.install_opener(opener)
-                    urlretrieve(url, target, report_hook)"""
-
-        if "opener.addheaders" not in content:
-            content = content.replace(
-                "urlretrieve(url, target, report_hook)",
-                patch_code
-            )
-
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
-        print("Patched recipe.py successfully")
-        PYEOF
-
+        # التحقق من التعديل
         echo "=== Verify patch ==="
-        grep -n "opener.addheaders" "$RECIPE_FILE" || echo "WARNING: Patch not applied!"
+        grep -n "User-agent" "$RECIPE_FILE" || echo "WARNING: Patch not applied!"
 
     - name: Setup sdkmanager for Buildozer
       run: |
