@@ -42,24 +42,50 @@ jobs:
       run: |
         rm -rf .buildozer bin
 
-    # ✅ الحل الجذري لمشكلة 403: جلب p4a من مرآة Gitee وتعديل User-Agent
+    # ✅ جلب python-for-android من مرآة Gitee
     - name: Clone python-for-android from Gitee Mirror
       run: |
         mkdir -p .buildozer/android/platform
         git clone --depth 1 -b develop https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android || \
         git clone --depth 1 -b master https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android
 
-    # ✅ إصلاح مشكلة 403 داخل كود p4a (إضافة User-Agent عند التنزيل)
+    # ✅ الحل الجذري لمشكلة 403: تعديل دالة التنزيل في recipe.py لإضافة User-Agent
     - name: Patch p4a User-Agent to avoid HTTP 403
       run: |
-        P4A_DIR=".buildozer/android/platform/python-for-android"
-        if [ -f "$P4A_DIR/pythonforandroid/recipes/__init__.py" ]; then
-          echo "Patching p4a..."
+        P4A_RECIPE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
+        if [ ! -f "$P4A_RECIPE" ]; then
+          echo "ERROR: recipe.py not found at $P4A_RECIPE"
+          exit 1
         fi
-        # تعديل دالة التنزيل في p4a لتضمين User-Agent
-        find "$P4A_DIR" -name "*.py" -exec grep -l "urlopen\|requests.get" {} \; | while read f; do
-          sed -i 's/urlopen(req)/urlopen(req, timeout=60)/g' "$f" 2>/dev/null || true
-        done
+
+        python3 - <<'PYEOF'
+        path = ".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
+        with open(path, "r") as f:
+            content = f.read()
+
+        # إضافة import urllib إذا لم يكن موجودًا
+        if "import urllib" not in content:
+            content = content.replace(
+                "from urllib.request import urlretrieve",
+                "from urllib.request import urlretrieve\nimport urllib"
+            )
+
+        # إضافة User-Agent opener قبل urlretrieve داخل دالة download_file
+        patch_code = """                    opener = urllib.request.build_opener()
+                    opener.addheaders = [('User-agent', 'Mozilla/5.0')]
+                    urllib.request.install_opener(opener)
+                    urlretrieve(url, target, report_hook)"""
+
+        if "opener.addheaders" not in content:
+            content = content.replace(
+                "urlretrieve(url, target, report_hook)",
+                patch_code
+            )
+
+        with open(path, "w") as f:
+            f.write(content)
+        print("Patched recipe.py successfully")
+        PYEOF
 
     - name: Setup sdkmanager for Buildozer
       run: |
