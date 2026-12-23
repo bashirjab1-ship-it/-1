@@ -49,43 +49,27 @@ jobs:
         git clone --depth 1 -b develop https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android || \
         git clone --depth 1 -b master https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android
 
-    # ✅ الحل الجذري لمشكلة 403: تعديل دالة التنزيل في recipe.py لإضافة User-Agent
-    - name: Patch p4a User-Agent to avoid HTTP 403
+    # ✅ التصحيح الصحيح: تعديل دالة download_file في recipe.py
+    - name: Patch p4a recipe.py to add User-Agent
       run: |
-        P4A_RECIPE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
-        if [ ! -f "$P4A_RECIPE" ]; then
-          echo "ERROR: recipe.py not found at $P4A_RECIPE"
+        RECIPE_FILE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
+        if [ ! -f "$RECIPE_FILE" ]; then
+          echo "ERROR: recipe.py not found"
           exit 1
         fi
 
-        python3 - <<'PYEOF'
-        path = ".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
-        with open(path, "r") as f:
-            content = f.read()
-
         # إضافة import urllib إذا لم يكن موجودًا
-        if "import urllib" not in content:
-            content = content.replace(
-                "from urllib.request import urlretrieve",
-                "from urllib.request import urlretrieve\nimport urllib"
-            )
+        if ! grep -q "^import urllib$" "$RECIPE_FILE"; then
+          sed -i 's/^from urllib.request import urlretrieve$/from urllib.request import urlretrieve\nimport urllib/' "$RECIPE_FILE"
+        fi
 
-        # إضافة User-Agent opener قبل urlretrieve داخل دالة download_file
-        patch_code = """                    opener = urllib.request.build_opener()
-                    opener.addheaders = [('User-agent', 'Mozilla/5.0')]
-                    urllib.request.install_opener(opener)
-                    urlretrieve(url, target, report_hook)"""
+        # إضافة User-Agent opener قبل urlretrieve
+        if ! grep -q "opener.addheaders" "$RECIPE_FILE"; then
+          sed -i 's/urlretrieve(url, target, report_hook)/opener = urllib.request.build_opener()\n                    opener.addheaders = [("User-agent", "Mozilla\/5.0")]\n                    urllib.request.install_opener(opener)\n                    urlretrieve(url, target, report_hook)/' "$RECIPE_FILE"
+        fi
 
-        if "opener.addheaders" not in content:
-            content = content.replace(
-                "urlretrieve(url, target, report_hook)",
-                patch_code
-            )
-
-        with open(path, "w") as f:
-            f.write(content)
-        print("Patched recipe.py successfully")
-        PYEOF
+        echo "Patched recipe.py successfully"
+        grep -A3 "opener.addheaders" "$RECIPE_FILE" || true
 
     - name: Setup sdkmanager for Buildozer
       run: |
