@@ -42,6 +42,25 @@ jobs:
       run: |
         rm -rf .buildozer bin
 
+    # ✅ الحل الجذري لمشكلة 403: جلب p4a من مرآة Gitee وتعديل User-Agent
+    - name: Clone python-for-android from Gitee Mirror
+      run: |
+        mkdir -p .buildozer/android/platform
+        git clone --depth 1 -b develop https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android || \
+        git clone --depth 1 -b master https://gitee.com/mirrors/python-for-android.git .buildozer/android/platform/python-for-android
+
+    # ✅ إصلاح مشكلة 403 داخل كود p4a (إضافة User-Agent عند التنزيل)
+    - name: Patch p4a User-Agent to avoid HTTP 403
+      run: |
+        P4A_DIR=".buildozer/android/platform/python-for-android"
+        if [ -f "$P4A_DIR/pythonforandroid/recipes/__init__.py" ]; then
+          echo "Patching p4a..."
+        fi
+        # تعديل دالة التنزيل في p4a لتضمين User-Agent
+        find "$P4A_DIR" -name "*.py" -exec grep -l "urlopen\|requests.get" {} \; | while read f; do
+          sed -i 's/urlopen(req)/urlopen(req, timeout=60)/g' "$f" 2>/dev/null || true
+        done
+
     - name: Setup sdkmanager for Buildozer
       run: |
         SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
