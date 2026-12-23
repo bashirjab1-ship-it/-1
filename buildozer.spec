@@ -33,5 +33,13 @@ pypi_index_url = https://pypi.tuna.tsinghua.edu.cn/simple
 # ✅ استخدام النسخة المحلية من python-for-android
 p4a.source_dir = ./.buildozer/android/platform/python-for-android
 p4a.branch = develop
-
+- name: Patch p4a User-Agent to Mozilla
+  run: |
+    RECIPE_FILE=".buildozer/android/platform/python-for-android/pythonforandroid/recipe.py"
+    if [ -f "$RECIPE_FILE" ]; then
+      sed -i "s/('User-agent', 'Wget\/1.0')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
+      sed -i "s/('User-agent', 'Python-urllib\/[0-9.]*')/('User-agent', 'Mozilla\/5.0')/g" "$RECIPE_FILE"
+      echo "=== Verify patch ==="
+      grep -n "User-agent" "$RECIPE_FILE" || true
+    fi
 log_level = 2
