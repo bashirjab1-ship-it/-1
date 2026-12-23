@@ -42,7 +42,6 @@ jobs:
       run: |
         rm -rf .buildozer bin
 
-    # ✅ إعداد sdkmanager يدوياً
     - name: Setup sdkmanager for Buildozer
       run: |
         SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
@@ -61,8 +60,6 @@ jobs:
 
         yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT --licenses || true
         yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT "build-tools;34.0.0" "platforms;android-33" || true
-
-    
 
     - name: Build APK
       run: |
