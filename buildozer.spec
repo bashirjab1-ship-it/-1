@@ -6,7 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
 
-requirements = python3,hostpython3,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer
+requirements = python3,hostpython3,kivy==2.3.0,pyjnius==1.9.0,openpyxl,arabic-reshaper,python-bidi,plyer
 orientation = portrait
 fullscreen = 0
 
@@ -22,10 +22,6 @@ android.skip_update = False
 
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.gradle_dependencies = androidx.core:core:1.12.0
-
-# يفضّل تعطيل p4a.source_dir إذا كنت تترك buildozer يدير المسار الافتراضي
-# أو تأكد من أنه يشير إلى مجلد موجود ومُهيأ
-p4a.branch = master
 
 [buildozer]
 log_level = 2
