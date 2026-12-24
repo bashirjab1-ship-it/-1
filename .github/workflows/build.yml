@@ -42,11 +42,10 @@ jobs:
       run: |
         rm -rf .buildozer bin
 
-    # ✅ استنساخ نسخة مستقرة من python-for-android إلى المسار المحلي
     - name: Clone stable python-for-android
       run: |
         mkdir -p .buildozer/android/platform
-        git clone --depth 1 -b 2024.01.21 https://github.com/kivy/python-for-android.git .buildozer/android/platform/python-for-android
+        git clone --depth 1 -b master https://github.com/kivy/python-for-android.git .buildozer/android/platform/python-for-android
 
     - name: Setup sdkmanager for Buildozer
       run: |
