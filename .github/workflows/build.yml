@@ -38,13 +38,15 @@ jobs:
         pip install --upgrade pip
         pip install buildozer "Cython>=0.29,<3.1" "setuptools<71.0.0"
 
-    - name: Install specific python-for-android (stable)
-      run: |
-        pip install git+https://github.com/kivy/python-for-android.git@2024.01.21
-
     - name: Clean build cache
       run: |
         rm -rf .buildozer bin
+
+    # ✅ استنساخ نسخة مستقرة من python-for-android إلى المسار المحلي
+    - name: Clone stable python-for-android
+      run: |
+        mkdir -p .buildozer/android/platform
+        git clone --depth 1 -b 2024.01.21 https://github.com/kivy/python-for-android.git .buildozer/android/platform/python-for-android
 
     - name: Setup sdkmanager for Buildozer
       run: |
@@ -53,7 +55,7 @@ jobs:
         mkdir -p $SDK_ROOT/tools/bin
 
         if [ ! -f "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
           unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
           mv /tmp/cmdline-tools/cmdline-tools/* $SDK_ROOT/cmdline-tools/latest/
           rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
