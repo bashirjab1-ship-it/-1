@@ -23,8 +23,8 @@ android.skip_update = True
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.gradle_dependencies = androidx.core:core:1.12.0
 
-p4a.branch = master
-p4a.fork = kivy
+# ✅ استخدام نسخة p4a المحلية المستقرة (بدلاً من branch/fork)
+p4a.source_dir = ./.buildozer/android/platform/python-for-android
 
 [buildozer]
 log_level = 2
