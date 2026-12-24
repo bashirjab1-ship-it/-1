@@ -1,7 +1,7 @@
 [app]
 title = النظام المحاسبي تخليص
-package.name = hssystem
-package.domain = org.example
+package.name = accont
+package.domain = com.bashirjab
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
