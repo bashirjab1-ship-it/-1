@@ -6,10 +6,10 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
 
-requirements = python3,hostpython3,kivy==2.3.0,pyjnius==1.9.0,openpyxl,arabic-reshaper,python-bidi,plyer
-orientation = portrait
-fullscreen = 0
+requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer
 
+orientation = portrait
+android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.api = 33
 android.minapi = 24
 android.ndk = 25b
@@ -20,8 +20,7 @@ android.archs = arm64-v8a
 android.build_tools_version = 34.0.0
 android.skip_update = False
 
-android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
-android.gradle_dependencies = androidx.core:core:1.12.0
+p4a.branch = master
 
 [buildozer]
 log_level = 2
