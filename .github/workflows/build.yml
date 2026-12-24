@@ -31,16 +31,21 @@ jobs:
           git zip unzip openjdk-17-jdk \
           autoconf libtool pkg-config \
           zlib1g-dev libncurses5-dev libncursesw5-dev \
-          libtinfo5 cmake libffi-dev libssl-dev libltdl-dev
+          libtinfo5 cmake libffi-dev libssl-dev libltdl-dev \
+          libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
     - name: Install Buildozer & Dependencies
       run: |
-        pip install --upgrade pip
+        pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.1" "setuptools<71.0.0"
 
-    - name: Clean build cache
-      run: |
-        rm -rf .buildozer bin
+    - name: Cache Buildozer & Android SDK/NDK
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.buildozer
+          .buildozer/android/platform/android-sdk
+        key: buildozer-cache-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Setup sdkmanager for Buildozer
       run: |
@@ -61,11 +66,19 @@ jobs:
         yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses || true
         yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "build-tools;34.0.0" "platforms;android-33" || true
 
+    - name: Clean broken kivy/pyjnius build dirs only
+      run: |
+        rm -rf .buildozer/android/platform/build-arm64-v8a/build/other_builds/kivy-sdl2 \
+               .buildozer/android/platform/build-arm64-v8a/build/other_builds/pyjnius-sdl2 \
+               bin
+
     - name: Build APK
       run: |
         yes | buildozer android debug
       env:
         ACTIONS_STEP_DEBUG: true
+        CYTHONMIN: "0.29.37"
+        USE_SDL2: "1"
 
     - name: Upload APK artifact
       uses: actions/upload-artifact@v4
