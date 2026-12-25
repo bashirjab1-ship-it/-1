@@ -24,8 +24,8 @@ android.gradle_dependencies = androidx.core:core:1.12.0
 android.add_xml = res/xml/file_paths.xml:res/xml/file_paths.xml
 android.extra_manifest_xml = <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
 
-# تثبيت فرع p4a المستقر
-p4a.branch = master
+# تثبيت فرع p4a المستقر بدلاً من develop
+p4a.branch = 2024.1.21
 
 [buildozer]
 log_level = 2
