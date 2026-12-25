@@ -45,7 +45,7 @@ jobs:
         path: |
           ~/.buildozer
           .buildozer/android/platform/android-sdk
-        key: buildozer-cache-v4-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+        key: buildozer-cache-v7-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Setup sdkmanager for Buildozer
       run: |
@@ -66,13 +66,15 @@ jobs:
         yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses || true
         yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "build-tools;34.0.0" "platforms;android-34" || true
 
-    - name: Clean stale python/hostpython/pyjnius build cache
+    - name: Clean stale build recipes and dists
       run: |
-        rm -rf .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/other_builds/python3 \
-               .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/other_builds/hostpython3 \
-               .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/other_builds/pyjnius* \
-               .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/other_builds/kivy* \
-               .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/dists/accont \
+        rm -rf ~/.buildozer/android/platform/build-*/dists/* \
+               .buildozer/android/platform/build-*/build/other_builds/python3 \
+               .buildozer/android/platform/build-*/build/other_builds/hostpython3 \
+               .buildozer/android/platform/build-*/build/other_builds/pyjnius* \
+               .buildozer/android/platform/build-*/build/other_builds/kivy* \
+               .buildozer/android/platform/build-*/build/other_builds/android* \
+               .buildozer/android/platform/build-*/build/python-installs/* \
                bin
 
     - name: Build APK
