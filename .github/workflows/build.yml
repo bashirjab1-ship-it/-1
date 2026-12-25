@@ -35,10 +35,10 @@ jobs:
           path: |
             ~/.buildozer
             .buildozer
-          key: buildozer-cache-v13-${{ runner.os }}-ndk28c-api34-p4a2024-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
+          key: buildozer-cache-v14-${{ runner.os }}-ndk28c-api34-p4a2024-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
           restore-keys: |
-            buildozer-cache-v13-${{ runner.os }}-ndk28c-api34-p4a2024-
-            buildozer-cache-v13-${{ runner.os }}-
+            buildozer-cache-v14-${{ runner.os }}-ndk28c-api34-p4a2024-
+            buildozer-cache-v14-${{ runner.os }}-
 
       - name: Install system dependencies
         run: |
@@ -65,11 +65,13 @@ jobs:
               "android.api = 33": "android.api = 34",
               "android.ndk = 25b": "android.ndk = 28c",
               "android.skip_update = False": "android.skip_update = True",
+              "p4a.branch = 2024.1.21": "p4a.branch = v2024.01.21",
+              "p4a.branch = develop": "p4a.branch = v2024.01.21",
           }
           for old, new in replacements.items():
               text = text.replace(old, new)
           if "p4a.branch" not in text:
-              text += "\np4a.branch = 2024.1.21\n"
+              text += "\np4a.branch = v2024.01.21\n"
           p.write_text(text, encoding="utf-8")
           EOF
 
