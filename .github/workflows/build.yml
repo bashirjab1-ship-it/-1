@@ -45,7 +45,7 @@ jobs:
         path: |
           ~/.buildozer
           .buildozer/android/platform/android-sdk
-        key: buildozer-cache-v7-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+        key: buildozer-cache-v8-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Setup sdkmanager for Buildozer
       run: |
