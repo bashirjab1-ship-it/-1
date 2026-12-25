@@ -35,10 +35,10 @@ jobs:
           path: |
             ~/.buildozer
             .buildozer
-          key: buildozer-cache-v12-${{ runner.os }}-ndk28c-api34-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
+          key: buildozer-cache-v13-${{ runner.os }}-ndk28c-api34-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
           restore-keys: |
-            buildozer-cache-v12-${{ runner.os }}-ndk28c-api34-
-            buildozer-cache-v12-${{ runner.os }}-
+            buildozer-cache-v13-${{ runner.os }}-ndk28c-api34-
+            buildozer-cache-v13-${{ runner.os }}-
 
       - name: Install system dependencies
         run: |
@@ -93,6 +93,16 @@ jobs:
           yes | "$SDKMGR" --sdk_root="$SDK" --licenses || true
           yes | "$SDKMGR" --sdk_root="$SDK" "platform-tools" "build-tools;37.0.0" "platforms;android-34" || true
           ls -la "$SDK/build-tools" || true
+
+      - name: Fix sdkmanager legacy path
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK/tools/bin"
+          if [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            ln -sf "$SDK/cmdline-tools/latest/bin/sdkmanager" "$SDK/tools/bin/sdkmanager"
+            chmod +x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          ls -la "$SDK/tools/bin/sdkmanager"
 
       - name: Build APK with Buildozer
         env:
