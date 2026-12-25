@@ -16,13 +16,14 @@ android.ndk = 25b
 android.ndk_api = 24
 android.accept_sdk_license = True
 android.use_aapt2 = True
-android.archs = arm64-v8a
+android.archs = arm64-v8a, armeabi-v7a
 android.build_tools_version = 34.0.0
 android.skip_update = False
 
+# ✅ إضافات مهمة
 android.gradle_dependencies = androidx.core:core:1.12.0
 android.add_xml = res/xml/file_paths.xml
-# ❌ لا تضع android.extra_manifest_xml هنا (موجود في AndroidManifest.tmpl.xml)
+android.extra_manifest_xml = <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
 
 android.build_src = 1
 
