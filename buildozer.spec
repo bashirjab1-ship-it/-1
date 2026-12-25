@@ -3,14 +3,14 @@ title = النظام المحاسبي تخليص
 package.name = accont
 package.domain = com.bashirjab
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
+source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
 version = 0.1
 
-requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer
+requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer,android
 
 orientation = portrait
-android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
-android.api = 33
+android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
+android.api = 34
 android.minapi = 24
 android.ndk = 25b
 android.ndk_api = 24
