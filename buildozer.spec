@@ -16,17 +16,16 @@ android.ndk = 28c
 android.ndk_api = 24
 android.accept_sdk_license = True
 android.use_aapt2 = True
-android.archs = arm64-v8a,armeabi-v7a
-android.build_tools_version = 34.0.0
-android.skip_update = False
+android.archs = arm64-v8a
+android.skip_update = True
 
 # إضافات FileProvider
 android.gradle_dependencies = androidx.core:core:1.12.0
 android.add_xml = res/xml/file_paths.xml:res/xml/file_paths.xml
 android.extra_manifest_xml = <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
 
-android.build_src = 1
-p4a.branch = develop
+# تثبيت فرع p4a المستقر
+p4a.branch = master
 
 [buildozer]
 log_level = 2
