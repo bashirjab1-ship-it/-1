@@ -14,109 +14,85 @@ import os
 
 
 def try_open_pdf(file_path, show_popup_callback=None):
-    if not file_path or not os.path.exists(file_path):
-        if show_popup_callback:
-            show_popup_callback("خطأ", "الملف غير موجود:\n" + str(file_path))
-        return False
-
-    ext = os.path.splitext(file_path)[1].lower()
-    if ext == ".html":
-        mime = "text/html"
-        chooser_title = "اختر متصفحاً لفتح التقرير"
-    elif ext == ".pdf":
-        mime = "application/pdf"
-        chooser_title = "اختر تطبيق لفتح PDF"
-    else:
-        if show_popup_callback:
-            show_popup_callback("خطأ", "نوع الملف غير مدعوم: " + ext)
-        return False
-
-    from kivy.utils import platform
-    if platform != 'android':
-        return False
-
-    from jnius import autoclass, cast
-    PythonActivity = autoclass('org.kivy.android.PythonActivity')
-    activity = PythonActivity.mActivity
-    Intent = autoclass('android.content.Intent')
-    File = autoclass('java.io.File')
-    Uri = autoclass('android.net.Uri')
-
-    uri = None
-
-    # ─── محاولة 1: FileProvider (يعمل في APK فقط) ───
-    try:
-        FileProvider = autoclass('androidx.core.content.FileProvider')
-        context = cast('android.content.Context', activity)
-        file_obj = File(file_path)
-        authority = activity.getPackageName() + '.fileprovider'
-        uri = FileProvider.getUriForFile(context, authority, file_obj)
-        print("✅ FileProvider URI:", uri.toString())
-    except Exception as e:
-        print("⚠️ FileProvider غير متاح (طبيعي في Pydroid):", e)
-
-    # ─── محاولة 2: Uri.fromFile (يعمل في Pydroid) ───
-    if uri is None:
+        if not file_path or not os.path.exists(file_path):
+            if show_popup_callback:
+                show_popup_callback("خطأ", "الملف غير موجود:\n" + str(file_path))
+            return False
+    
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext == ".html":
+            mime = "text/html"
+            chooser_title = "اختر تطبيقاً لفتح التقرير"
+        elif ext == ".pdf":
+            mime = "application/pdf"
+            chooser_title = "اختر تطبيقاً لفتح PDF"
+        else:
+            if show_popup_callback:
+                show_popup_callback("خطأ", "نوع الملف غير مدعوم: " + ext)
+            return False
+    
+        from kivy.utils import platform
+        if platform != 'android':
+            return False
+    
+        from jnius import autoclass, cast
+        PythonActivity = autoclass('org.kivy.android.PythonActivity')
+        activity = PythonActivity.mActivity
+        Intent = autoclass('android.content.Intent')
+        File = autoclass('java.io.File')
+        Uri = autoclass('android.net.Uri')
+    
+        uri = None
+    
+        # ─── محاولة 1: FileProvider (APK) ───
         try:
-            StrictMode = autoclass('android.os.StrictMode')
-            try:
-                StrictMode.disableDeathOnFileUriExposure()
-            except Exception:
-                pass
-            uri = Uri.fromFile(File(file_path))
-            print("✅ Uri.fromFile:", uri.toString())
+            FileProvider = autoclass('androidx.core.content.FileProvider')
+            context = cast('android.content.Context', activity)
+            file_obj = File(file_path)
+            authority = activity.getPackageName() + '.fileprovider'
+            uri = FileProvider.getUriForFile(context, authority, file_obj)
+            print("✅ FileProvider URI:", uri.toString())
         except Exception as e:
-            print("⚠️ Uri.fromFile فشل:", e)
-
-    if uri is None:
-        if show_popup_callback:
-            show_popup_callback("خطأ", "لا يمكن الوصول للملف")
-        return False
-
-    # ─── استهداف المتصفحات المعروفة ───
-    browsers = [
-        "com.android.chrome",
-        "com.sec.android.app.sbrowser",
-        "org.mozilla.firefox",
-        "com.opera.browser",
-        "com.opera.mini.native",
-        "com.microsoft.emmx",
-    ]
-
-    for pkg in browsers:
+            print("⚠️ FileProvider غير متاح:", e)
+    
+        # ─── محاولة 2: Uri.fromFile (Pydroid) ───
+        if uri is None:
+            try:
+                StrictMode = autoclass('android.os.StrictMode')
+                try:
+                    StrictMode.disableDeathOnFileUriExposure()
+                except Exception:
+                    pass
+                uri = Uri.fromFile(File(file_path))
+                print("✅ Uri.fromFile:", uri.toString())
+            except Exception as e:
+                print("⚠️ Uri.fromFile فشل:", e)
+    
+        if uri is None:
+            if show_popup_callback:
+                show_popup_callback("خطأ", "لا يمكن الوصول للملف")
+            return False
+    
+        # ─── Chooser: إظهار قائمة الاختيار دائماً ───
         try:
+            String = autoclass('java.lang.String')
             intent = Intent(Intent.ACTION_VIEW)
             intent.setDataAndType(uri, mime)
-            intent.setPackage(pkg)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity.startActivity(intent)
-            print("✅ فُتح في:", pkg)
+    
+            chooser = Intent.createChooser(intent, String(chooser_title))
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            activity.startActivity(chooser)
+            print("✅ Chooser")
             return True
-        except Exception:
-            continue
-
-    # ─── Chooser احتياطي ───
-    try:
-        String = autoclass('java.lang.String')
-        intent = Intent(Intent.ACTION_VIEW)
-        intent.setDataAndType(uri, mime)
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intent.addCategory("android.intent.category.BROWSABLE")
-
-        chooser = Intent.createChooser(intent, String(chooser_title))
-        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        activity.startActivity(chooser)
-        print("✅ Chooser")
-        return True
-    except Exception as e:
-        print("⚠️ Chooser فشل:", e)
-
-    if show_popup_callback:
-        show_popup_callback("خطأ", "لا يوجد تطبيق لفتح الملف")
-    return False
+        except Exception as e:
+            print("⚠️ Chooser فشل:", e)
+    
+        if show_popup_callback:
+            show_popup_callback("خطأ", "لا يوجد تطبيق لفتح الملف")
+        return False
 
    
 
