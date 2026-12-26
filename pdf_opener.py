@@ -14,15 +14,9 @@ import os
 
 
 def try_open_pdf(file_path, show_popup_callback=None):
-    """محاولة فتح ملف تقرير (HTML أو PDF)."""
-    if not file_path:
+    if not file_path or not os.path.exists(file_path):
         if show_popup_callback:
-            show_popup_callback("خطأ", "لم يتم تحديد ملف")
-        return False
-
-    if not os.path.exists(file_path):
-        if show_popup_callback:
-            show_popup_callback("خطأ", "الملف غير موجود:\n" + file_path)
+            show_popup_callback("خطأ", "الملف غير موجود:\n" + str(file_path))
         return False
 
     ext = os.path.splitext(file_path)[1].lower()
@@ -38,94 +32,91 @@ def try_open_pdf(file_path, show_popup_callback=None):
         return False
 
     from kivy.utils import platform
+    if platform != 'android':
+        return False
 
-    if platform == 'android':
-        # ─── محاولة 1: FileProvider + Chooser ───
+    from jnius import autoclass, cast
+    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+    activity = PythonActivity.mActivity
+    Intent = autoclass('android.content.Intent')
+    File = autoclass('java.io.File')
+    Uri = autoclass('android.net.Uri')
+
+    uri = None
+
+    # ─── محاولة 1: FileProvider (يعمل في APK فقط) ───
+    try:
+        FileProvider = autoclass('androidx.core.content.FileProvider')
+        context = cast('android.content.Context', activity)
+        file_obj = File(file_path)
+        authority = activity.getPackageName() + '.fileprovider'
+        uri = FileProvider.getUriForFile(context, authority, file_obj)
+        print("✅ FileProvider URI:", uri.toString())
+    except Exception as e:
+        print("⚠️ FileProvider غير متاح (طبيعي في Pydroid):", e)
+
+    # ─── محاولة 2: Uri.fromFile (يعمل في Pydroid) ───
+    if uri is None:
         try:
-            from jnius import autoclass, cast
-            File = autoclass('java.io.File')
-            Intent = autoclass('android.content.Intent')
-            PythonActivity = autoclass('org.kivy.android.PythonActivity')
-            FileProvider = autoclass('androidx.core.content.FileProvider')
-            String = autoclass('java.lang.String')
-
-            activity = PythonActivity.mActivity
-            context = cast('android.content.Context', activity)
-            file_obj = File(file_path)
-            authority = activity.getPackageName() + '.fileprovider'
-            uri = FileProvider.getUriForFile(context, authority, file_obj)
-
-            intent = Intent(Intent.ACTION_VIEW)
-            intent.setDataAndType(uri, mime)
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-            chooser = Intent.createChooser(intent, String(chooser_title))
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            activity.startActivity(chooser)
-            print("✅ فُتح عبر FileProvider + Chooser")
-            return True
-        except Exception as e:
-            print("⚠️ FileProvider فشل:", e)
-
-        # ─── محاولة 2: StrictMode + Chooser ───
-        try:
-            from jnius import autoclass, cast
             StrictMode = autoclass('android.os.StrictMode')
             try:
                 StrictMode.disableDeathOnFileUriExposure()
             except Exception:
                 pass
+            uri = Uri.fromFile(File(file_path))
+            print("✅ Uri.fromFile:", uri.toString())
+        except Exception as e:
+            print("⚠️ Uri.fromFile فشل:", e)
 
-            PythonActivity = autoclass('org.kivy.android.PythonActivity')
-            Intent = autoclass('android.content.Intent')
-            Uri = autoclass('android.net.Uri')
-            File = autoclass('java.io.File')
-            String = autoclass('java.lang.String')
+    if uri is None:
+        if show_popup_callback:
+            show_popup_callback("خطأ", "لا يمكن الوصول للملف")
+        return False
 
-            file_obj = File(file_path)
-            uri = Uri.fromFile(file_obj)
+    # ─── استهداف المتصفحات المعروفة ───
+    browsers = [
+        "com.android.chrome",
+        "com.sec.android.app.sbrowser",
+        "org.mozilla.firefox",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.microsoft.emmx",
+    ]
 
+    for pkg in browsers:
+        try:
             intent = Intent(Intent.ACTION_VIEW)
             intent.setDataAndType(uri, mime)
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.setPackage(pkg)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-            chooser = Intent.createChooser(intent, String(chooser_title))
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            current_activity = cast('android.app.Activity', PythonActivity.mActivity)
-            current_activity.startActivity(chooser)
-            print("✅ فُتح عبر Intent + Chooser (StrictMode)")
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+            print("✅ فُتح في:", pkg)
             return True
-        except Exception as e:
-            print("⚠️ Intent + Chooser فشل:", e)
+        except Exception:
+            continue
 
-        # ─── محاولة 3: webbrowser ───
-        try:
-            import webbrowser
-            url = 'file://' + file_path
-            if webbrowser.open(url):
-                print("✅ فُتح عبر المتصفح")
-                return True
-        except Exception as e:
-            print("⚠️ webbrowser فشل:", e)
+    # ─── Chooser احتياطي ───
+    try:
+        String = autoclass('java.lang.String')
+        intent = Intent(Intent.ACTION_VIEW)
+        intent.setDataAndType(uri, mime)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        intent.addCategory("android.intent.category.BROWSABLE")
 
-        return False
-    else:
-        try:
-            import subprocess
-            if platform == 'macosx':
-                subprocess.Popen(['open', file_path])
-            elif platform == 'win':
-                os.startfile(file_path)
-            else:
-                subprocess.Popen(['xdg-open', file_path])
-            return True
-        except Exception as e:
-            print("فشل فتح الملف:", e)
-            return False
+        chooser = Intent.createChooser(intent, String(chooser_title))
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        activity.startActivity(chooser)
+        print("✅ Chooser")
+        return True
+    except Exception as e:
+        print("⚠️ Chooser فشل:", e)
+
+    if show_popup_callback:
+        show_popup_callback("خطأ", "لا يوجد تطبيق لفتح الملف")
+    return False
 
    
 
