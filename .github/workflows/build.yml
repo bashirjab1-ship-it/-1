@@ -31,41 +31,46 @@ jobs:
           git zip unzip openjdk-17-jdk \
           autoconf libtool pkg-config \
           zlib1g-dev libncurses5-dev libncursesw5-dev \
-          libtinfo5 cmake libffi-dev libssl-dev libltdl-dev
+          libtinfo5 cmake libffi-dev libssl-dev libltdl-dev \
+          libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
     - name: Install Buildozer & Dependencies
       run: |
-        pip install --upgrade pip
-        pip install buildozer "Cython>=0.29,<3.1" "setuptools<71.0.0"
+        pip install --upgrade pip wheel setuptools
+        pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Clean build cache
-      run: |
-        rm -rf .buildozer bin
-
-    # ✅ استنساخ نسخة مستقرة من python-for-android إلى المسار المحلي
-    - name: Clone stable python-for-android
-      run: |
-        mkdir -p .buildozer/android/platform
-        git clone --depth 1 -b 2024.01.21 https://github.com/kivy/python-for-android.git .buildozer/android/platform/python-for-android
+    - name: Cache Buildozer & Android SDK/NDK
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.buildozer
+          .buildozer/android/platform/android-sdk
+        key: buildozer-cache-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Setup sdkmanager for Buildozer
       run: |
-        SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
-        mkdir -p $SDK_ROOT/cmdline-tools/latest/bin
-        mkdir -p $SDK_ROOT/tools/bin
+        SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+        mkdir -p "$SDK_ROOT/cmdline-tools/latest/bin"
+        mkdir -p "$SDK_ROOT/tools/bin"
 
         if [ ! -f "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
           unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
-          mv /tmp/cmdline-tools/cmdline-tools/* $SDK_ROOT/cmdline-tools/latest/
+          mv /tmp/cmdline-tools/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
           rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
         fi
 
-        ln -sf $SDK_ROOT/cmdline-tools/latest/bin/sdkmanager $SDK_ROOT/tools/bin/sdkmanager
-        chmod +x $SDK_ROOT/tools/bin/sdkmanager
+        ln -sf "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+        chmod +x "$SDK_ROOT/tools/bin/sdkmanager"
 
-        yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT --licenses || true
-        yes | $SDK_ROOT/tools/bin/sdkmanager --sdk_root=$SDK_ROOT "build-tools;34.0.0" "platforms;android-33" || true
+        yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses || true
+        yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "build-tools;34.0.0" "platforms;android-33" || true
+
+    - name: Clean stale pyjnius/kivy build cache
+      run: |
+        rm -rf .buildozer/android/platform/build-arm64-v8a/build/other_builds/pyjnius-sdl2 \
+               .buildozer/android/platform/build-arm64-v8a/build/other_builds/kivy-sdl2 \
+               bin
 
     - name: Build APK
       run: |
