@@ -14,12 +14,7 @@ import os
 
 
 def try_open_pdf(file_path, show_popup_callback=None):
-    """
-    محاولة فتح ملف PDF.
-
-    Returns: True إذا نجح، False إذا فشل
-    """
-    # ─── التحقق من وجود الملف ───
+    """محاولة فتح ملف تقرير (HTML أو PDF)."""
     if not file_path:
         if show_popup_callback:
             show_popup_callback("خطأ", "لم يتم تحديد ملف")
@@ -30,18 +25,24 @@ def try_open_pdf(file_path, show_popup_callback=None):
             show_popup_callback("خطأ", "الملف غير موجود:\n" + file_path)
         return False
 
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext == ".html":
+        mime = "text/html"
+        chooser_title = "اختر متصفحاً لفتح التقرير"
+    elif ext == ".pdf":
+        mime = "application/pdf"
+        chooser_title = "اختر تطبيق لفتح PDF"
+    else:
+        if show_popup_callback:
+            show_popup_callback("خطأ", "نوع الملف غير مدعوم: " + ext)
+        return False
+
     from kivy.utils import platform
 
-    # ═══════════════════════════════════════════════════════
-    #   Android (APK أو PyDroid)
-    # ═══════════════════════════════════════════════════════
     if platform == 'android':
-        chooser_title = "اختر تطبيق لفتح PDF"
-
-        # ─── المحاولة 1: FileProvider + Chooser (APK) ───
+        # ─── محاولة 1: FileProvider + Chooser ───
         try:
             from jnius import autoclass, cast
-
             File = autoclass('java.io.File')
             Intent = autoclass('android.content.Intent')
             PythonActivity = autoclass('org.kivy.android.PythonActivity')
@@ -50,36 +51,31 @@ def try_open_pdf(file_path, show_popup_callback=None):
 
             activity = PythonActivity.mActivity
             context = cast('android.content.Context', activity)
-
             file_obj = File(file_path)
             authority = activity.getPackageName() + '.fileprovider'
             uri = FileProvider.getUriForFile(context, authority, file_obj)
 
             intent = Intent(Intent.ACTION_VIEW)
-            intent.setDataAndType(uri, 'application/pdf')
+            intent.setDataAndType(uri, mime)
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-            # ✅ createChooser: يعرض قائمة التطبيقات في كل مرة
             chooser = Intent.createChooser(intent, String(chooser_title))
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
             activity.startActivity(chooser)
             print("✅ فُتح عبر FileProvider + Chooser")
             return True
         except Exception as e:
-            print("⚠️ FileProvider + Chooser فشل:", e)
+            print("⚠️ FileProvider فشل:", e)
 
-        # ─── المحاولة 2: StrictMode + Chooser (PyDroid) ───
+        # ─── محاولة 2: StrictMode + Chooser ───
         try:
             from jnius import autoclass, cast
-
             StrictMode = autoclass('android.os.StrictMode')
             try:
                 StrictMode.disableDeathOnFileUriExposure()
             except Exception:
-                # على أندرويد 10+ قد لا توجد — لا مشكلة، نكمل
                 pass
 
             PythonActivity = autoclass('org.kivy.android.PythonActivity')
@@ -92,42 +88,31 @@ def try_open_pdf(file_path, show_popup_callback=None):
             uri = Uri.fromFile(file_obj)
 
             intent = Intent(Intent.ACTION_VIEW)
-            intent.setDataAndType(uri, "application/pdf")
+            intent.setDataAndType(uri, mime)
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-            # ✅ createChooser: يعرض قائمة التطبيقات في كل مرة
             chooser = Intent.createChooser(intent, String(chooser_title))
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-            current_activity = cast('android.app.Activity',
-                                    PythonActivity.mActivity)
+            current_activity = cast('android.app.Activity', PythonActivity.mActivity)
             current_activity.startActivity(chooser)
             print("✅ فُتح عبر Intent + Chooser (StrictMode)")
             return True
         except Exception as e:
             print("⚠️ Intent + Chooser فشل:", e)
 
-        # ─── المحاولة 3: webbrowser (fallback أخير) ───
-        #    ملاحظة: هذه المحاولة لا تعرض chooser لأنها تفتح المتصفح مباشرة.
-        #    نستخدمها فقط إذا فشلت المحاولات أعلاه.
+        # ─── محاولة 3: webbrowser ───
         try:
             import webbrowser
             url = 'file://' + file_path
             if webbrowser.open(url):
-                print("✅ فُتح عبر المتصفح (fallback)")
+                print("✅ فُتح عبر المتصفح")
                 return True
         except Exception as e:
             print("⚠️ webbrowser فشل:", e)
 
-        # ─── كل المحاولات فشلت ───
-        print("❌ كل طرق الفتح فشلت")
         return False
-
-    # ═══════════════════════════════════════════════════════
-    #   Linux / macOS / Windows
-    # ═══════════════════════════════════════════════════════
     else:
         try:
             import subprocess
@@ -135,12 +120,14 @@ def try_open_pdf(file_path, show_popup_callback=None):
                 subprocess.Popen(['open', file_path])
             elif platform == 'win':
                 os.startfile(file_path)
-            else:  # linux
+            else:
                 subprocess.Popen(['xdg-open', file_path])
             return True
         except Exception as e:
-            print("فشل فتح PDF:", e)
+            print("فشل فتح الملف:", e)
             return False
+
+   
 
 
 def show_pdf_dialog(file_path, ar_func, font_path,
@@ -222,9 +209,8 @@ def show_pdf_dialog(file_path, ar_func, font_path,
             show_popup_func(
                 "📄 مسار الفاتورة",
                 "الملف محفوظ في:\n\n" + file_path +
-                "\n\n⚠️ لم نتمكن من فتحه تلقائياً.\n" +
+                "\n\n⚠️ لم نتمكن من فتحه تلقائياً.\n"
                 "افتحه يدوياً من مدير الملفات.")
-
     open_btn.bind(on_release=on_open)
     buttons.add_widget(open_btn)
 
