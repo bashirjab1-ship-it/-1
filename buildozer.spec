@@ -1,31 +1,30 @@
 [app]
 title = النظام المحاسبي تخليص
-package.name = accont2
-package.domain = com.bashirjab
+package.name = accc
+package.domain = org.bash
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
+source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml
 version = 0.1
 
-requirements = python3,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer,fpdf2==2.7.6,fonttools==4.28.5
-
+requirements = python3,hostpython3,kivy==2.3.0,openpyxl,arabic-reshaper,python-bidi,plyer
 orientation = portrait
-android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
-android.api = 34
+fullscreen = 0
+
+android.api = 33
 android.minapi = 24
-android.ndk = 28c
+android.ndk = 25b
 android.ndk_api = 24
 android.accept_sdk_license = True
 android.use_aapt2 = True
 android.archs = arm64-v8a
+android.build_tools_version = 34.0.0
 android.skip_update = True
 
-# إضافات FileProvider
+android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_FILES,MANAGE_EXTERNAL_STORAGE
 android.gradle_dependencies = androidx.core:core:1.12.0
-android.add_xml = res/xml/file_paths.xml:res/xml/file_paths.xml
-android.extra_manifest_xml = <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
 
-# فرع p4a المستقر بالصيغة الرسمية الصحيحة
-p4a.branch = v2024.01.21
+# ✅ استخدام نسخة p4a المحلية المستقرة (بدلاً من branch/fork)
+p4a.source_dir = ./.buildozer/android/platform/python-for-android
 
 [buildozer]
 log_level = 2
