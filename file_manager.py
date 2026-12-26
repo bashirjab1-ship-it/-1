@@ -90,21 +90,26 @@ def open_folder(path=None):
     return False
 
 
-def open_pdf(filepath):
-    """
-    فتح ملف PDF — 3 محاولات، كلها بـ createChooser
-    لعرض قائمة التطبيقات في كل مرة دون حفظ افتراضي.
-    """
+def open_report(filepath):
+    """فتح تقرير (HTML أو PDF) مع createChooser."""
     if not os.path.exists(filepath):
         print("الملف غير موجود:", filepath)
         return False
 
-    chooser_title = "اختر تطبيق لفتح PDF"
+    ext = os.path.splitext(filepath)[1].lower()
+    if ext == ".html":
+        mime = "text/html"
+        chooser_title = "اختر متصفحاً لفتح التقرير"
+    elif ext == ".pdf":
+        mime = "application/pdf"
+        chooser_title = "اختر تطبيق لفتح PDF"
+    else:
+        print("نوع ملف غير مدعوم:", ext)
+        return False
 
-    # ─── محاولة 1: FileProvider + Chooser (APK — الأفضل) ───
+    # ─── محاولة 1: FileProvider + Chooser ───
     try:
         from jnius import autoclass, cast
-
         File = autoclass('java.io.File')
         Intent = autoclass('android.content.Intent')
         PythonActivity = autoclass('org.kivy.android.PythonActivity')
@@ -113,36 +118,32 @@ def open_pdf(filepath):
 
         activity = PythonActivity.mActivity
         context = cast('android.content.Context', activity)
-
         file_obj = File(filepath)
         authority = activity.getPackageName() + '.fileprovider'
         uri = FileProvider.getUriForFile(context, authority, file_obj)
 
         intent = Intent(Intent.ACTION_VIEW)
-        intent.setDataAndType(uri, "application/pdf")
+        intent.setDataAndType(uri, mime)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-        # ✅ chooser: يعرض القائمة في كل مرة
         chooser = Intent.createChooser(intent, String(chooser_title))
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
         activity.startActivity(chooser)
-        print("✅ فُتح عبر FileProvider + Chooser")
+        print("✅ فُتح عبر FileProvider + Chooser:", filepath)
         return True
     except Exception as e:
-        print("محاولة 1 (FileProvider) فشلت:", e)
+        print("محاولة 1 فشلت:", e)
 
-    # ─── محاولة 2: StrictMode + Chooser (PyDroid) ───
+    # ─── محاولة 2: StrictMode + Chooser ───
     try:
         from jnius import autoclass, cast
-
         StrictMode = autoclass('android.os.StrictMode')
         try:
             StrictMode.disableDeathOnFileUriExposure()
         except Exception:
-            pass  # قد لا توجد في أندرويد 10+
+            pass
 
         Intent = autoclass('android.content.Intent')
         Uri = autoclass('android.net.Uri')
@@ -151,42 +152,51 @@ def open_pdf(filepath):
         PythonActivity = autoclass('org.kivy.android.PythonActivity')
 
         activity = PythonActivity.mActivity
-
         file_obj = File(filepath)
         uri = Uri.fromFile(file_obj)
 
         intent = Intent(Intent.ACTION_VIEW)
-        intent.setDataAndType(uri, "application/pdf")
+        intent.setDataAndType(uri, mime)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-        # ✅ chooser: يعرض القائمة في كل مرة
         chooser = Intent.createChooser(intent, String(chooser_title))
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
         activity.startActivity(chooser)
         print("✅ فُتح عبر Intent + Chooser (StrictMode)")
         return True
     except Exception as e:
-        print("محاولة 2 (StrictMode) فشلت:", e)
+        print("محاولة 2 فشلت:", e)
 
-    # ─── محاولة 3: am start (يعمل في Pydroid) ───
-    #    ملاحظة: am start لا يدعم createChooser مباشرة،
-    #    لكنه يعرض القائمة تلقائياً إذا لم يكن هناك افتراضي محفوظ.
+    # ─── محاولة 3: am start ───
     try:
-        cmd = 'am start -a android.intent.action.VIEW ' \
-              '-d "file://{}" ' \
-              '-t "application/pdf"'.format(filepath)
-        result = os.system(cmd)
-        if result == 0:
+        cmd = 'am start -a android.intent.action.VIEW -d "file://{}" -t "{}"'.format(filepath, mime)
+        if os.system(cmd) == 0:
             print("✅ فُتح عبر am start")
             return True
     except Exception as e:
-        print("محاولة 3 (am start) فشلت:", e)
+        print("محاولة 3 فشلت:", e)
 
     return False
 
+
+def open_pdf(filepath):
+    """للتوافق مع الكود القديم."""
+    return open_report(filepath)
+
+
+def open_last_report():
+    """فتح آخر ملف تقرير (HTML أو PDF)."""
+    if not os.path.exists(INVOICES_FOLDER):
+        return False
+    files = [f for f in os.listdir(INVOICES_FOLDER)
+             if f.lower().endswith(('.pdf', '.html'))]
+    if not files:
+        return False
+    files.sort(key=lambda f: os.path.getmtime(
+        os.path.join(INVOICES_FOLDER, f)), reverse=True)
+    return open_report(os.path.join(INVOICES_FOLDER, files[0]))
 
 def open_last_pdf():
     """فتح آخر ملف PDF في مجلد الفواتير."""
