@@ -35,10 +35,10 @@ jobs:
           path: |
             ~/.buildozer
             .buildozer
-          key: buildozer-cache-v14-${{ runner.os }}-ndk28c-api34-p4a2024-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
+          key: buildozer-cache-v15-${{ runner.os }}-ndk28c-api34-p4a2024-accont2-${{ hashFiles('buildozer.spec', 'res/xml/file_paths.xml') }}
           restore-keys: |
-            buildozer-cache-v14-${{ runner.os }}-ndk28c-api34-p4a2024-
-            buildozer-cache-v14-${{ runner.os }}-
+            buildozer-cache-v15-${{ runner.os }}-ndk28c-api34-p4a2024-accont2-
+            buildozer-cache-v15-${{ runner.os }}-
 
       - name: Install system dependencies
         run: |
@@ -110,6 +110,7 @@ jobs:
           rm -rf .buildozer/android/platform/python-for-android
           rm -rf .buildozer/android/platform/build-arm64-v8a
           rm -rf ~/.buildozer/android/platform/python-for-android
+          rm -rf bin/
 
       - name: Build APK with Buildozer
         env:
