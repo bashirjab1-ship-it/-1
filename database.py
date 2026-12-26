@@ -2,37 +2,60 @@
 import sqlite3
 import os
 import datetime
+from kivy.utils import platform
 
 DB_FOLDER = None
 DB_PATH = None
+
 
 def _init_paths():
     global DB_FOLDER, DB_PATH
     if DB_PATH:
         return
-    try:
-        from kivy.app import App
-        app = App.get_running_app()
-        if app:
-            DB_FOLDER = os.path.join(app.user_data_dir, "AccountingApp")
-        else:
-            DB_FOLDER = os.path.expanduser("~/AccountingApp")
-    except Exception:
-        DB_FOLDER = "AccountingApp"
+
+    if platform == 'android':
+        # ✅ المسار المفضّل: مجلد ظاهر في مدير الملفات
+        preferred = "/storage/emulated/0/AccountingApp"
+        try:
+            os.makedirs(preferred, exist_ok=True)
+            test_file = os.path.join(preferred, ".write_test")
+            with open(test_file, "w") as f:
+                f.write("ok")
+            os.remove(test_file)
+            DB_FOLDER = preferred
+        except Exception as e:
+            print("⚠️ تعذر الوصول إلى", preferred, ":", e)
+            # احتياطي: user_data_dir
+            try:
+                from kivy.app import App
+                app = App.get_running_app()
+                if app:
+                    DB_FOLDER = os.path.join(app.user_data_dir, "AccountingApp")
+                else:
+                    DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
+            except Exception:
+                DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
+    else:
+        DB_FOLDER = os.path.dirname(os.path.abspath(__file__))
+
     try:
         os.makedirs(DB_FOLDER, exist_ok=True)
-    except Exception:
-        pass
+    except Exception as e:
+        print("⚠️ تعذر إنشاء المجلد:", e)
+        DB_FOLDER = "."
+
     DB_PATH = os.path.join(DB_FOLDER, "accounting_app.db")
+    print("📁 DB_PATH =", DB_PATH)
+    print("📁 موجود؟", os.path.exists(DB_PATH))
+
 
 def db_conn():
-    _init_paths()   # ← مهم جداً
+    _init_paths()
     try:
         return sqlite3.connect(DB_PATH)
     except Exception as e:
         print("⚠️ خطأ اتصال DB:", e)
         return sqlite3.connect("accounting_app.db")
-
 # ⚠️ لا تكرر تعريف db_conn هنا!
 def _normalize_date_for_query(d):
     """يطبّع تاريخ للمقارنة في SQL"""

@@ -38,11 +38,11 @@ COMPANY_PHONE_SHORT = "777400606 | 730200033"
 
 # ============ مجلد حفظ الملفات ============
 # ============ مجلد حفظ الملفات (موحد) ============
+# ============ مجلد حفظ موحّد (ظاهر في مدير الملفات) ============
 INVOICES_FOLDER = "/storage/emulated/0/الفواتير"
 
 
 def _get_pdf_folder():
-    """مسار موحد يظهر في مدير الملفات."""
     folder = INVOICES_FOLDER
     try:
         os.makedirs(folder, exist_ok=True)
@@ -57,8 +57,10 @@ def _get_pdf_folder():
     return folder
 
 
-# احسب مساراً افتراضياً للتوافق
 PDF_FOLDER = _get_pdf_folder()
+
+
+
 
 
 # ============ دوال مساعدة ============
@@ -88,7 +90,7 @@ def _esc(v, default="—"):
 
 
 def _build_filepath(prefix, client_name=None, filename=None, ext=".html"):
-    folder = _get_pdf_folder()   # ← مهم
+    folder = _get_pdf_folder()   # ← أضف هذا السطر
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         if client_name:
@@ -99,13 +101,13 @@ def _build_filepath(prefix, client_name=None, filename=None, ext=".html"):
     else:
         base = os.path.splitext(str(filename))[0]
     base = base.replace("/", "_").replace("\\", "_")
-    return os.path.join(folder, base + ext)
+    return os.path.join(folder, base + ext)   # ← استخدم folder هنا
 
 # ============ قالب HTML العام ============
 def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     now_str = datetime.now().strftime("%Y-%m-%d  %H:%M")
     page_size = "A4 landscape" if landscape_mode else "A4 portrait"
-    max_w = "1120px" if landscape_mode else "820px"
+    landscape_cls = " landscape" if landscape_mode else ""
 
     return """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -114,7 +116,7 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
 <style>
-  @page {{ size: {page_size}; margin: 10mm; }}
+  @page {{ size: {page_size}; margin: 9.88mm; }}
   * {{ box-sizing: border-box; }}
   body {{
     margin: 0; padding: 0;
@@ -127,171 +129,275 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   .toolbar {{
     position: sticky; top: 0; z-index: 10;
     display: flex; gap: 10px; justify-content: center;
-    padding: 10px;
+    padding: 8px;
     background: #EEF2F7;
     border-bottom: 2px solid #C9A227;
   }}
   .btn {{
     background: #0F2C4C; color: #FFFFFF;
     border: 1px solid #C9A227;
-    padding: 8px 18px; border-radius: 6px;
-    font-size: 14px; cursor: pointer;
-    font-family: inherit;
+    padding: 7px 18px; border-radius: 6px;
+    font-size: 10pt; cursor: pointer; font-family: inherit;
   }}
   .btn:hover {{ background: #1a3f66; }}
+
+  /* ===== ورقة A4 ===== */
   .sheet {{
-    max-width: {max_w};
-    margin: 14px auto;
+    width: 210mm;
+    min-height: 297mm;
+    margin: 12px auto;
     background: #FFFFFF;
     border: 1px solid #B8C4D4;
     box-shadow: 0 4px 16px rgba(15, 44, 76, 0.08);
+    position: relative;
   }}
+  .sheet.landscape {{
+    width: 297mm;
+    min-height: 210mm;
+  }}
+
+  /* ===== رأس الصفحة (78pt = 27.5mm) ===== */
   .header {{
     background: #0F2C4C;
     color: #FFFFFF;
-    padding: 14px 18px;
-    border-bottom: 4px solid #C9A227;
-    display: flex; align-items: center; justify-content: space-between;
+    height: 27.5mm;
+    padding: 0 16px;
+    border-bottom: 3px solid #C9A227;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
     gap: 12px;
   }}
-  .brand-ar {{ font-size: 17px; font-weight: bold; line-height: 1.3; }}
-  .brand-sub {{ font-size: 12px; color: #E8D9A8; margin-top: 2px; }}
+  .header-right {{ text-align: right; line-height: 1.35; }}
+  .header-right .ar1 {{ font-size: 12.75pt; font-weight: bold; }}
+  .header-right .ar2 {{ font-size: 9pt; color: #E8D9A8; }}
   .logo {{
     width: 46px; height: 46px; border-radius: 50%;
     background: #C9A227; color: #FFFFFF;
-    border: 2px solid #E8D9A8;
+    border: 1.5px solid #E8D9A8;
     display: flex; align-items: center; justify-content: center;
-    font-size: 22px; font-weight: bold; flex-shrink: 0;
+    font-size: 16pt; font-weight: bold;
   }}
-  .brand-en {{
-    text-align: left; color: #C9A227;
-    font-weight: bold; font-size: 15px;
-  }}
-  .brand-en span {{ display: block; color: #E8D9A8; font-size: 11px; font-weight: normal; }}
+  .header-left {{ text-align: left; line-height: 1.35; }}
+  .header-left .en1 {{ font-size: 11.25pt; font-weight: bold; color: #C9A227; }}
+  .header-left .en2 {{ font-size: 8.25pt; color: #E8D9A8; }}
+
+  /* ===== شريط العنوان (32pt = 11.3mm) ===== */
   .title-bar {{
     background: #EEF2F7; color: #0F2C4C;
-    text-align: center; padding: 8px 14px;
-    font-size: 18px; font-weight: bold;
-    border-bottom: 2px solid #C9A227;
+    height: 11.3mm;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center;
+    font-size: 13.5pt; font-weight: bold;
+    border-top: 1px solid #C9A227;
+    border-bottom: 1px solid #C9A227;
   }}
-  .subtitle-bar {{
-    background: #FFFFFF; color: #5A6B7D;
-    text-align: center; padding: 4px 14px;
-    font-size: 13px; border-bottom: 1px solid #D6DEE8;
+
+  /* ===== المحتوى (padding 9.88mm يطابق margin=28pt) ===== */
+  .content {{
+    padding: 2.1mm 9.88mm 9.88mm;
   }}
-  .content {{ padding: 14px 18px 22px; }}
+
+  /* ===== بطاقة المعلومات (72pt = 25.4mm) ===== */
   .info-card {{
     background: #EEF2F7;
-    border: 1.5px solid #C9A227;
-    border-right: 5px solid #C9A227;
-    padding: 10px 14px;
-    margin-bottom: 14px;
-    border-radius: 2px;
+    border: 1.2px solid #C9A227;
+    border-right: 4px solid #C9A227;
+    height: 25.4mm;
+    padding: 2mm 14px;
+    margin-top: 2.1mm;
+    margin-bottom: 0;
+    display: flex; flex-direction: column; justify-content: center;
   }}
   .info-top {{
     display: flex; justify-content: space-between;
-    border-bottom: 1px solid #B8C4D4;
-    padding-bottom: 8px; margin-bottom: 8px;
-    font-size: 15px; gap: 10px;
+    align-items: center;
+    border-bottom: 0.6px solid #B8C4D4;
+    padding-bottom: 4px; margin-bottom: 4px;
+    gap: 10px;
   }}
+  .info-top .lbl {{ font-size: 7.5pt; color: #5A6B7D; display: block; }}
+  .info-top .val-client {{ font-size: 12.75pt; font-weight: bold; }}
+  .info-top .val-inv {{ font-size: 11.25pt; font-weight: bold; }}
   .info-grid {{
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 8px; text-align: center; font-size: 13px;
+    gap: 4px; text-align: center;
   }}
-  .info-grid small {{ display: block; color: #5A6B7D; margin-bottom: 2px; font-size: 11px; }}
+  .info-grid small {{
+    display: block; color: #5A6B7D;
+    font-size: 7.5pt; margin-bottom: 0;
+  }}
+  .info-grid span {{ font-size: 9.75pt; font-weight: bold; }}
+
+  /* ===== الجداول: رأس 26pt و صف 26pt (9.17mm) ===== */
   table {{
     width: 100%; border-collapse: collapse;
-    margin-top: 8px; font-size: 13px;
+    margin-top: 1.4mm;
+    font-size: 9pt;
   }}
   th {{
     background: #0F2C4C; color: #FFFFFF;
-    padding: 8px 6px;
-    border: 1px solid #C9A227;
+    height: 9.17mm;
+    padding: 0 5px;
+    border: 0.5px solid #C9A227;
     font-weight: bold;
+    font-size: 9pt;
   }}
   td {{
-    padding: 7px 6px;
-    border: 1px solid #D6DEE8;
-    text-align: center;
-    vertical-align: middle;
+    height: 9.17mm;
+    padding: 0 5px;
+    border: 0.4px solid #D6DEE8;
+    text-align: center; vertical-align: middle;
+    font-size: 9pt;
   }}
   tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
   tbody tr:nth-child(odd) td {{ background: #F8FAFC; }}
-  tr.sec-hdr td, tr.sec-hdr th {{
-    background: #C9A227; color: #0F2C4C; font-weight: bold;
+
+  /* ===== جدول السائقين (3 أعمدة + حدود رأسية) ===== */
+  .drivers-table {{
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1.4mm;
+    font-size: 9pt;
+    border-top: 2px solid #0F2C4C;
   }}
+  .drivers-table thead th {{
+    background: #C9A227 !important;
+    color: #0F2C4C !important;
+    font-weight: bold;
+    text-align: center;
+    height: 9.17mm;
+    padding: 0 5px;
+    border: 0.8px solid #0F2C4C !important;
+  }}
+  .drivers-table td {{
+    text-align: center;
+    height: 9.17mm;
+    padding: 0 5px;
+    border: 0.4px solid #B8C4D4 !important;
+    background: #F8FAFC;
+  }}
+  .drivers-table tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
+
+  /* ===== صف الرصيد الافتتاحي ===== */
   tr.opening td {{
     background: #E8D9A8 !important;
+    color: #C9A227 !important;
+    font-weight: bold;
+    border-top: 0.8px solid #C9A227;
+  }}
+
+  /* ===== صندوق الإجمالي (42pt = 14.8mm) ===== */
+  .total-box {{
+    margin-top: 3.5mm;
+    background: #0F2C4C; color: #FFFFFF;
+    border: 1.2px solid #C9A227;
+    border-top: 3px solid #C9A227;
+    height: 14.8mm;
+    padding: 0 18px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.25pt; gap: 10px;
+  }}
+  .total-box .lbl {{ color: #E8D9A8; }}
+  .total-box .mid {{ color: #E8D9A8; font-size: 8.25pt; }}
+  .total-box .total-amt {{ color: #FFFFFF; font-size: 16.5pt; font-weight: bold; }}
+
+  /* ===== صندوق الملاحظات (28pt = 9.9mm min) ===== */
+  .notes-wrapper {{
+    display: grid;
+    grid-template-columns: 24mm 1fr;
+    gap: 0;
+    margin-top: 2.8mm;
+    min-height: 9.9mm;
+    border: 0.6px solid #C9A227;
+  }}
+  .notes-label {{
+    background: #C9A227;
     color: #0F2C4C;
     font-weight: bold;
+    font-size: 9.75pt;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
   }}
-  tr.opening td:last-child {{ color: #C9A227; }}
-  .total-box {{
-    margin-top: 12px;
-    background: #0F2C4C; color: #FFFFFF;
-    border: 2px solid #C9A227;
-    padding: 12px 18px;
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 16px; gap: 10px;
-  }}
-  .total-amt {{ color: #E8D9A8; font-size: 24px; font-weight: bold; }}
-  .notes-box {{
-    margin-top: 10px;
+  .notes-content {{
     background: #FFF9E6;
-    border: 1px solid #C9A227;
-    padding: 10px 14px;
-    font-size: 13px;
-    border-right: 4px solid #C9A227;
+    padding: 4px 14px;
+    font-size: 9pt;
+    color: #0F2C4C;
+    text-align: right;
+    line-height: 1.6;
+    display: flex; align-items: center;
   }}
+
+  /* ===== الملخص السفلي (58pt ≈ 20.5mm) ===== */
   .summary-grid {{
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 10px; margin-top: 14px; text-align: center;
+    gap: 0;
+    margin-top: 3.5mm;
+    min-height: 20.5mm;
+    background: #EEF2F7;
+    border: 1.2px solid #C9A227;
+    border-right: 3px solid #C9A227;
   }}
   .summary-card {{
-    background: #EEF2F7;
-    border: 1.5px solid #C9A227;
-    border-top: 3px solid #C9A227;
-    padding: 10px; border-radius: 2px;
+    padding: 2mm 8px; text-align: center;
+    border-left: 0.5px solid #B8C4D4;
+    display: flex; flex-direction: column; justify-content: center;
   }}
-  .summary-card small {{ display: block; color: #5A6B7D; margin-bottom: 4px; }}
-  .summary-card strong {{ font-size: 16px; }}
+  .summary-card:last-child {{ border-left: none; }}
+  .summary-card small {{
+    display: block; color: #5A6B7D;
+    font-size: 8.25pt; margin-bottom: 4px;
+  }}
+  .summary-card strong {{ font-size: 11.25pt; }}
+
+  /* ===== الألوان الدلالية ===== */
   .red {{ color: #C0392B !important; }}
   .green {{ color: #1E8449 !important; }}
   .gold {{ color: #C9A227 !important; }}
   .dark {{ color: #0F2C4C !important; }}
+
+  /* ===== التوقيعات ===== */
   .sig-grid {{
     display: flex; justify-content: space-around;
-    margin-top: 40px; text-align: center; gap: 20px;
+    margin-top: 26mm;
+    text-align: center; gap: 20px;
   }}
   .sig-line {{
-    width: 200px;
+    width: 50mm;
     border-top: 1px solid #B8C4D4;
-    padding-top: 8px;
-    color: #0F2C4C;
-    font-size: 13px;
+    padding-top: 2mm;
+    color: #0F2C4C; font-size: 9pt;
   }}
+
+  /* ===== التذييل ===== */
   .footer {{
-    border-top: 2px solid #C9A227;
-    padding: 10px 18px;
-    display: flex; justify-content: space-between;
-    font-size: 11px; color: #5A6B7D;
-    background: #F8FAFC;
-    gap: 10px;
+    border-top: 1px solid #C9A227;
+    height: 14mm;
+    padding: 0 16px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 7.5pt; color: #5A6B7D;
+    background: #F8FAFC; gap: 10px;
   }}
-  .cols-3 {{
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-  }}
-  .col-panel {{ font-size: 11px; }}
-  .col-panel table {{ font-size: 11px; margin-top: 4px; }}
-  .col-panel th, .col-panel td {{ padding: 5px 4px; }}
+
+  /* ===== تقرير الأرصدة ===== */
+  .cols-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }}
+  .col-panel table {{ font-size: 7.5pt; margin-top: 1mm; }}
+  .col-panel th {{ height: 8mm; padding: 0 3px; font-size: 8.25pt; }}
+  .col-panel td {{ height: 8mm; padding: 0 3px; font-size: 7.5pt; }}
   .scroll-x {{ overflow-x: auto; }}
+
+  /* ===== الطباعة ===== */
   @media print {{
     .toolbar {{ display: none; }}
-    .sheet {{ margin: 0; box-shadow: none; border: none; max-width: none; }}
+    .sheet {{
+      margin: 0; box-shadow: none; border: none;
+      width: auto; min-height: auto;
+    }}
     body {{ background: #FFFFFF; }}
     .scroll-x {{ overflow: visible; }}
   }}
@@ -301,41 +407,42 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   <div class="toolbar">
     <button class="btn" onclick="window.print()">🖨 طباعة / حفظ PDF</button>
   </div>
-  <div class="sheet">
+  <div class="sheet{landscape_cls}">
     <div class="header">
-      <div>
-        <div class="brand-ar">{COMPANY_NAME_AR}</div>
-        <div class="brand-sub">{subtitle}</div>
+      <div class="header-right">
+        <div class="ar1">{COMPANY_NAME_AR_LINE1}</div>
+        <div class="ar2">{COMPANY_NAME_AR_LINE2}</div>
       </div>
       <div class="logo">ن</div>
-      <div class="brand-en">{COMPANY_NAME_EN}<span>{COMPANY_NAME_EN_SUB}</span></div>
+      <div class="header-left">
+        <div class="en1">{COMPANY_NAME_EN}</div>
+        <div class="en2">{COMPANY_NAME_EN_SUB}</div>
+      </div>
     </div>
     <div class="title-bar">{title}</div>
-    {subtitle_bar}
     <div class="content">
       {body_html}
     </div>
     <div class="footer">
-      <span>{COMPANY_NAME_AR}</span>
       <span>{COMPANY_PHONE}</span>
+      <span>{COMPANY_NAME_AR}</span>
       <span>تاريخ الطباعة: {now_str}</span>
     </div>
   </div>
 </body>
 </html>""".format(
         title=_esc(title, ""),
-        subtitle=_esc(subtitle, ""),
         page_size=page_size,
-        max_w=max_w,
+        landscape_cls=landscape_cls,
         COMPANY_NAME_AR=COMPANY_NAME_AR,
+        COMPANY_NAME_AR_LINE1=COMPANY_NAME_AR_LINE1,
+        COMPANY_NAME_AR_LINE2=COMPANY_NAME_AR_LINE2,
         COMPANY_NAME_EN=COMPANY_NAME_EN,
         COMPANY_NAME_EN_SUB=COMPANY_NAME_EN_SUB,
         COMPANY_PHONE=COMPANY_PHONE,
-        subtitle_bar="",  # العنوان الفرعي موجود بالفعل في الرأس
         body_html=body_html,
         now_str=now_str,
     )
-
 
 def _save_html(filepath, html):
     with open(filepath, "w", encoding="utf-8") as f:
@@ -371,14 +478,14 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             desc, amt = str(item), ""
         rows_html.append(
             "<tr>"
-            "<td>{}</td>"
-            "<td style='text-align:right'>{}</td>"
-            "<td></td>"
-            "<td class='dark' style='font-weight:bold'>{}</td>"
+            "<td style='width:7%'>{}</td>"
+            "<td style='text-align:center; width:48%'>{}</td>"
+            "<td style='width:29%'></td>"
+            "<td class='dark' style='font-weight:bold; width:16%'>{}</td>"
             "</tr>".format(idx, _esc(desc), _fmt_num(amt, ""))
         )
 
-    # ─── جدول السائقين ───
+    # ─── جدول السائقين (3 أعمدة مع حدود رأسية — مطابق لـ reportlab) ───
     drivers_html = ""
     if drivers:
         d_rows = []
@@ -392,57 +499,83 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
                 d_plate = drv[1] if len(drv) > 1 else "—"
                 d_goods = drv[2] if len(drv) > 2 else "—"
             d_rows.append(
-                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+                "<tr>"
+                "<td style='width:52%'>{}</td>"
+                "<td style='width:30%'>{}</td>"
+                "<td style='width:18%'>{}</td>"
+                "</tr>".format(
                     _esc(d_goods), _esc(d_name), _esc(d_plate)
                 )
             )
-        drivers_html = (
-            "<table style='margin-top:14px'>"
-            "<thead><tr class='sec-hdr'>"
-            "<th>نوع البضاعة</th><th>اسم السائق</th><th>رقم اللوحة</th>"
-            "</tr></thead>"
-            "<tbody>{}</tbody>"
-            "</table>".format("".join(d_rows))
-        )
+        drivers_html = """
+        <table class="drivers-table">
+          <thead>
+            <tr>
+              <th>نوع البضاعة</th>
+              <th>اسم السائق</th>
+              <th>رقم اللوحة</th>
+            </tr>
+          </thead>
+          <tbody>{}</tbody>
+        </table>
+        """.format("".join(d_rows))
 
-    # ─── الملاحظات ───
-    notes_html = (
-        "<div class='notes-box'><strong>ملاحظات:</strong> {}</div>".format(
-            _esc(notes)
-        )
-        if notes else ""
-    )
+    # ─── صندوق الملاحظات (أسفل صندوق الإجمالي كما في reportlab) ───
+    notes_html = ""
+    if notes:
+        max_chars = 100
+        notes_lines = [notes[i:i + max_chars]
+                       for i in range(0, len(notes), max_chars)]
+        notes_content = "<br>".join(_esc(line) for line in notes_lines)
+        notes_html = """
+        <div class="notes-wrapper">
+          <div class="notes-label">ملاحظات</div>
+          <div class="notes-content">{}</div>
+        </div>
+        """.format(notes_content)
 
     body = """
       <div class="info-card">
         <div class="info-top">
-          <div><strong>العميل:</strong> {client}</div>
-          <div><strong>رقم الفاتورة:</strong> {inv_no}</div>
+          <div>
+            <span class="lbl">العميل</span>
+            <span class="val-client">{client}</span>
+          </div>
+          <div style="text-align:left">
+            <span class="lbl">رقم الفاتورة</span>
+            <span class="val-inv">{inv_no}</span>
+          </div>
         </div>
         <div class="info-grid">
-          <div><small>التاريخ</small>{date}</div>
-          <div><small>رقم البيان</small>{stmt}</div>
-          <div><small>المركز</small>{center}</div>
-          <div><small>عدد القواطر</small>{qawakir}</div>
+          <div><small>التاريخ</small><span>{date}</span></div>
+          <div><small>رقم البيان</small><span>{stmt}</span></div>
+          <div><small>المركز</small><span>{center}</span></div>
+          <div><small>عدد القواطر</small><span>{qawakir}</span></div>
         </div>
       </div>
+
       <div class="scroll-x">
         <table>
-          <thead><tr>
-            <th style="width:8%">م</th>
-            <th style="width:48%">البيان / الوصف</th>
-            <th style="width:28%">التفاصيل</th>
-            <th style="width:16%">المبلغ</th>
-          </tr></thead>
+          <thead>
+            <tr>
+              <th style="width:7%">م</th>
+              <th style="width:48%">البيان / الوصف</th>
+              <th style="width:29%">التفاصيل</th>
+              <th style="width:16%">المبلغ</th>
+            </tr>
+          </thead>
           <tbody>{rows}</tbody>
         </table>
       </div>
+
       {drivers}
+
       <div class="total-box">
-        <span>الإجمالي الكلي</span>
-        <span>فقط لا غير</span>
+        <span class="lbl">الإجمالي الكلي</span>
+        <span class="mid">فقط لا غير</span>
         <span class="total-amt">{total}</span>
       </div>
+
       {notes}
     """.format(
         client=_esc(client_name, "—"),
@@ -458,7 +591,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
     )
 
     html = _render_html_document(
-        "فـاتــورة", client_name or "—", body, landscape_mode=False
+        "فـاتــورة", None, body, landscape_mode=False
     )
     return _save_html(filepath, html)
 
@@ -471,20 +604,21 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
     data = receipt_data or {}
     amount = data.get("amount", 0) or 0
     notes_html = (
-        "<p style='margin-top:8px'><strong>البيان:</strong> {}</p>".format(
+        "<p style='margin:4px 0'><strong>البيان:</strong> {}</p>".format(
             _esc(data.get("notes"))
         )
         if data.get("notes") else ""
     )
 
     body = """
-      <div class="info-card" style="padding:16px 18px; font-size:15px">
-        <p style="margin:6px 0"><strong>التاريخ:</strong> {date}</p>
-        <p style="margin:6px 0"><strong>اسم العميل:</strong> {client}</p>
+      <div class="info-card" style="padding:14px 16px; font-size:14px; line-height:1.9">
+        <p style="margin:4px 0"><strong>التاريخ:</strong> {date}</p>
+        <p style="margin:4px 0"><strong>اسم العميل:</strong> <span style="font-size:16px; font-weight:bold">{client}</span></p>
         {notes}
       </div>
       <div class="total-box">
-        <span>المبلغ المستلم</span>
+        <span class="lbl">المبلغ المستلم</span>
+        <span class="mid">فقط لا غير</span>
         <span class="total-amt">{amount} ريال</span>
       </div>
       <div class="sig-grid">
@@ -499,7 +633,7 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
     )
 
     html = _render_html_document(
-        "سـنـد قـبـض", client_name or "—", body, landscape_mode=False
+        "سـنـد قـبـض", None, body, landscape_mode=False
     )
     return _save_html(filepath, html)
 
@@ -514,7 +648,9 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # إعادة ترتيب الأعمدة: (date, doc_no, type, stmt_no, center, desc, amount)
+    # ─── إعادة ترتيب الأعمدة إلى الترتيب الجديد:
+    #     من (date, doc_no, stmt_no, center, desc, amount, rtype)
+    #     إلى (date, doc_no, rtype, stmt_no, center, desc, amount)
     reordered_rows = []
     for row in (rows or []):
         if len(row) >= 7:
@@ -526,28 +662,29 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
             reordered_rows.append(row)
 
     html_rows = []
+
+    # ─── صف الرصيد الافتتاحي (بالترتيب الجديد) ───
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
         html_rows.append(
             "<tr class='opening'>"
-            "<td>—</td><td>—</td><td>افتتاحي</td><td>—</td><td>—</td>"
+            "<td>—</td>"                # التاريخ
+            "<td>—</td>"                # رقم المستند
+            "<td>افتتاحي</td>"          # النوع
+            "<td>—</td>"                # رقم البيان
+            "<td>—</td>"                # المركز
             "<td style='text-align:right'>رصيد افتتاحي (سنة {})</td>"
             "<td>{}</td>"
-            "</tr>".format(
-                _esc(year_txt), _fmt_num(abs(opening_val))
-            )
+            "</tr>".format(_esc(year_txt), _fmt_num(abs(opening_val)))
         )
 
+    # ─── صفوف الحركات ───
     for row in reordered_rows:
         vals = list(row) + ["—"] * max(0, 7 - len(row))
         date, doc_no, rtype, stmt_no, center, desc, amount = vals[:7]
-        if "سند" in str(rtype or ""):
-            cls = "green"
-        elif "فاتورة" in str(rtype or ""):
-            cls = "red"
-        else:
-            cls = "dark"
-        amount_txt = _fmt_num(amount)
+        cls = ("green" if "سند" in str(rtype or "")
+               else "red" if "فاتورة" in str(rtype or "")
+               else "dark")
         html_rows.append(
             "<tr>"
             "<td>{date}</td>"
@@ -565,11 +702,11 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                 stmt=_esc(stmt_no),
                 center=_esc(center),
                 desc=_esc(desc),
-                amount=amount_txt,
+                amount=_fmt_num(amount),
             )
         )
 
-    # ─── ملخص ───
+    # ─── حالة الرصيد النهائي ───
     if balance > 0:
         status_txt = "عليكم: {}".format(_fmt_num(balance))
         status_cls = "red"
@@ -585,13 +722,13 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         <table>
           <thead>
             <tr>
-              <th style="width:11%">التاريخ</th>
-              <th style="width:13%">رقم المستند</th>
-              <th style="width:9%">النوع</th>
-              <th style="width:9%">رقم البيان</th>
-              <th style="width:11%">المركز</th>
-              <th style="width:33%">التفاصيل</th>
-              <th style="width:14%">المبلغ</th>
+              <th style="width:13%">التاريخ</th>
+              <th style="width:15%">رقم المستند</th>
+              <th style="width:11%">النوع</th>
+              <th style="width:10%">رقم البيان</th>
+              <th style="width:12%">المركز</th>
+              <th style="width:27%">التفاصيل</th>
+              <th style="width:12%">المبلغ</th>
             </tr>
           </thead>
           <tbody>{rows}</tbody>
@@ -599,16 +736,16 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
       </div>
       <div class="summary-grid">
         <div class="summary-card">
-          <small>إجمالي الفواتير</small>
-          <strong class="red">{total_inv} ريال</strong>
+          <small>الرصيد النهائي</small>
+          <strong class="{status_cls}">{status}</strong>
         </div>
         <div class="summary-card">
           <small>إجمالي السندات</small>
-          <strong class="green">{total_rec} ريال</strong>
+          <strong class="dark">{total_rec} ريال</strong>
         </div>
         <div class="summary-card">
-          <small>الرصيد النهائي</small>
-          <strong class="{status_cls}">{status}</strong>
+          <small>إجمالي الفواتير</small>
+          <strong class="dark">{total_inv} ريال</strong>
         </div>
       </div>
     """.format(
@@ -619,12 +756,9 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         status=status_txt,
     )
 
-    subtitle = client_name or "—"
-    if period_text:
-        subtitle += "  |  " + str(period_text)
-
+    # ملاحظة: reportlab يستخدم A4 portrait لكشف الحساب (ليس landscape)
     html = _render_html_document(
-        "كشف حساب عميل", subtitle, body, landscape_mode=False
+        "كشف حساب عميل", None, body, landscape_mode=False
     )
     return _save_html(filepath, html)
 
@@ -636,7 +770,6 @@ def generate_balances_pdf(report_data, filename=None):
     filepath = _build_filepath("تقرير_الأرصدة", None, filename, ".html")
     data = report_data or {}
 
-    # ─── العملاء (لك عليهم) ───
     clients = data.get("clients_debit") or []
     debtors = data.get("debtors_debit") or []
     suppliers = data.get("suppliers_credit") or []
@@ -671,14 +804,12 @@ def generate_balances_pdf(report_data, filename=None):
                 bal_f = float(bal) if bal not in (None, "") else 0.0
             except (TypeError, ValueError):
                 bal_f = 0.0
-
             if not is_supplier:
                 debit_val = bal_f if bal_f > 0 else 0
                 credit_val = abs(bal_f) if bal_f < 0 else 0
             else:
                 debit_val = abs(bal_f) if bal_f < 0 else 0
                 credit_val = bal_f if bal_f > 0 else 0
-
             rows.append(
                 "<tr>"
                 "<td style='text-align:right'>{name}</td>"
@@ -690,12 +821,9 @@ def generate_balances_pdf(report_data, filename=None):
                     c=_fmt_num(credit_val, "—") if credit_val else "—",
                 )
             )
-
         t_debit, t_credit = _calc_totals(entries, is_supplier)
-
-        # صف الإجمالي
         rows.append(
-            "<tr class='sec-hdr'>"
+            "<tr class='opening'>"
             "<td>الإجمالي</td>"
             "<td class='green'>{}</td>"
             "<td class='red'>{}</td>"
@@ -704,24 +832,22 @@ def generate_balances_pdf(report_data, filename=None):
                 _fmt_num(t_credit, "0.00"),
             )
         )
-
         if not entries:
             rows.insert(0, "<tr><td colspan='3'>لا توجد بيانات</td></tr>")
-
         return """
         <div class="col-panel">
           <table>
             <thead>
-              <tr class="sec-hdr">
-                <th colspan="3">
+              <tr>
+                <th colspan="3" style="background:#0F2C4C;color:#fff">
                   {title}<br>
-                  <small style="font-weight:normal; color:#0F2C4C">{sub_lbl}</small>
+                  <small style="font-weight:normal; color:#E8D9A8">{sub_lbl}</small>
                 </th>
               </tr>
               <tr>
-                <th>الاسم</th>
-                <th class="green" style="color:#1E8449; background:#E8F5E9">مدين</th>
-                <th class="red" style="color:#C0392B; background:#FFEBEE">دائن</th>
+                <th style="background:#EEF2F7;color:#0F2C4C">الاسم</th>
+                <th style="background:#E8F5E9;color:#1E8449">مدين</th>
+                <th style="background:#FFEBEE;color:#C0392B">دائن</th>
               </tr>
             </thead>
             <tbody>{rows}</tbody>
@@ -739,7 +865,6 @@ def generate_balances_pdf(report_data, filename=None):
         _section_panel("الموردون", "(عليّ لهم)", suppliers, is_supplier=True),
     ])
 
-    # ─── الملخص السفلي ───
     total_li = data.get("total_li", 0) or 0
     total_ali = data.get("total_ali", 0) or 0
     net = data.get("net", 0) or 0
@@ -764,16 +889,16 @@ def generate_balances_pdf(report_data, filename=None):
     summary = """
       <div class="summary-grid">
         <div class="summary-card">
-          <small>إجمالي لي</small>
-          <strong class="green">{total_li}</strong>
+          <small>{net_label}</small>
+          <strong class="{net_cls}">{net_val}</strong>
         </div>
         <div class="summary-card">
           <small>إجمالي عليّ</small>
           <strong class="red">{total_ali}</strong>
         </div>
         <div class="summary-card">
-          <small>{net_label}</small>
-          <strong class="{net_cls}">{net_val}</strong>
+          <small>إجمالي لي</small>
+          <strong class="green">{total_li}</strong>
         </div>
       </div>
     """.format(
@@ -787,10 +912,7 @@ def generate_balances_pdf(report_data, filename=None):
     body = "<div class='cols-3'>{}</div>{}".format(panels_html, summary)
 
     html = _render_html_document(
-        "تقرير الأرصدة",
-        datetime.now().strftime("%Y-%m-%d"),
-        body,
-        landscape_mode=True,
+        "تقرير الأرصدة", None, body, landscape_mode=True
     )
     return _save_html(filepath, html)
 
@@ -807,7 +929,6 @@ def generate_supplier_statement_pdf(supplier_name, rows,
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # ترتيب الصفوف: (date, doc_no, ttype, desc, debit, credit)
     rows = list(rows or [])
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
@@ -826,16 +947,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         date, doc_no, ttype, desc, debit, credit = vals[:6]
 
         tr_class = " class='opening'" if is_opening else ""
-
-        # الألوان
-        if is_opening:
-            debit_txt = _fmt_num(debit) if debit else "—"
-            credit_txt = _fmt_num(credit) if credit else "—"
-            cls_type = "gold"
-        else:
-            debit_txt = _fmt_num(debit) if debit else "—"
-            credit_txt = _fmt_num(credit) if credit else "—"
-            cls_type = "dark"
+        cls_type = "gold" if is_opening else "dark"
 
         html_rows.append(
             "<tr{cls}>"
@@ -852,12 +964,11 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                 tcls=cls_type,
                 ttype=_esc(ttype),
                 desc=_esc(desc),
-                debit=debit_txt,
-                credit=credit_txt,
+                debit=_fmt_num(debit) if debit else "—",
+                credit=_fmt_num(credit) if credit else "—",
             )
         )
 
-    # ─── ملخص ───
     if balance > 0:
         status_txt = "عليك: {}".format(_fmt_num(balance))
         status_cls = "red"
@@ -873,12 +984,12 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         <table>
           <thead>
             <tr>
-              <th style="width:13%">التاريخ</th>
-              <th style="width:14%">رقم المستند</th>
-              <th style="width:12%">النوع</th>
-              <th style="width:31%">البيان</th>
-              <th style="width:15%">مدين (لك)</th>
-              <th style="width:15%">دائن (عليك)</th>
+              <th style="width:14%">التاريخ</th>
+              <th style="width:16%">رقم المستند</th>
+              <th style="width:14%">النوع</th>
+              <th style="width:30%">البيان</th>
+              <th style="width:13%">مدين (لك)</th>
+              <th style="width:13%">دائن (عليك)</th>
             </tr>
           </thead>
           <tbody>{rows}</tbody>
@@ -886,16 +997,16 @@ def generate_supplier_statement_pdf(supplier_name, rows,
       </div>
       <div class="summary-grid">
         <div class="summary-card">
-          <small>إجمالي المشتريات</small>
-          <strong class="red">{total_exp} ريال</strong>
+          <small>الرصيد</small>
+          <strong class="{status_cls}">{status}</strong>
         </div>
         <div class="summary-card">
           <small>إجمالي المدفوع</small>
           <strong class="green">{total_pay} ريال</strong>
         </div>
         <div class="summary-card">
-          <small>الرصيد</small>
-          <strong class="{status_cls}">{status}</strong>
+          <small>إجمالي المشتريات</small>
+          <strong class="red">{total_exp} ريال</strong>
         </div>
       </div>
     """.format(
@@ -906,12 +1017,8 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         status=status_txt,
     )
 
-    subtitle = supplier_name or "—"
-    if period_text:
-        subtitle += "  |  " + str(period_text)
-
     html = _render_html_document(
-        "كشف حساب مورد", subtitle, body, landscape_mode=False
+        "كشف حساب مورد", None, body, landscape_mode=False
     )
     return _save_html(filepath, html)
 
@@ -968,7 +1075,6 @@ def generate_debtor_statement_pdf(debtor_name, rows,
             )
         )
 
-    # ─── ملخص ───
     if balance > 0:
         status_txt = "مدين: {}".format(_fmt_num(balance))
         status_cls = "red"
@@ -984,12 +1090,12 @@ def generate_debtor_statement_pdf(debtor_name, rows,
         <table>
           <thead>
             <tr>
-              <th style="width:13%">التاريخ</th>
-              <th style="width:14%">رقم المستند</th>
-              <th style="width:12%">النوع</th>
-              <th style="width:31%">البيان</th>
-              <th style="width:15%">مدين (قرض)</th>
-              <th style="width:15%">دائن (سداد)</th>
+              <th style="width:14%">التاريخ</th>
+              <th style="width:16%">رقم المستند</th>
+              <th style="width:14%">النوع</th>
+              <th style="width:30%">البيان</th>
+              <th style="width:13%">مدين (قرض)</th>
+              <th style="width:13%">دائن (سداد)</th>
             </tr>
           </thead>
           <tbody>{rows}</tbody>
@@ -997,16 +1103,16 @@ def generate_debtor_statement_pdf(debtor_name, rows,
       </div>
       <div class="summary-grid">
         <div class="summary-card">
-          <small>إجمالي القروض</small>
-          <strong class="red">{total_deb} ريال</strong>
+          <small>الرصيد</small>
+          <strong class="{status_cls}">{status}</strong>
         </div>
         <div class="summary-card">
           <small>إجمالي السداد</small>
           <strong class="green">{total_cred} ريال</strong>
         </div>
         <div class="summary-card">
-          <small>الرصيد</small>
-          <strong class="{status_cls}">{status}</strong>
+          <small>إجمالي القروض</small>
+          <strong class="red">{total_deb} ريال</strong>
         </div>
       </div>
     """.format(
@@ -1017,11 +1123,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
         status=status_txt,
     )
 
-    subtitle = debtor_name or "—"
-    if period_text:
-        subtitle += "  |  " + str(period_text)
-
     html = _render_html_document(
-        "كشف حساب مدين لي", subtitle, body, landscape_mode=False
+        "كشف حساب مدين لي", None, body, landscape_mode=False
     )
     return _save_html(filepath, html)
