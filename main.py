@@ -75,6 +75,11 @@ def _migrate_dates_once(db):
 class AccountingApp(App):
 
     def build(self):
+        try:
+            from file_manager import ensure_folder
+            ensure_folder()
+        except Exception as e:
+            print("⚠️ تعذر إنشاء مجلد الفواتير:", e)
         # ✅ إضافة مسار الموارد (متوافق مع أندرويد والحاسوب)
         if platform == 'android':
             resource_add_path('fonts')
@@ -101,7 +106,22 @@ class AccountingApp(App):
         sm.add_widget(BalancesReportScreen(name='balances_report'))
         sm.add_widget(FiscalYearScreen(name='fiscal_year'))
         return sm
-
+    def on_start(self):
+        if platform == 'android':
+            try:
+                from jnius import autoclass
+                Environment = autoclass('android.os.Environment')
+                if not Environment.isExternalStorageManager():
+                    Intent = autoclass('android.content.Intent')
+                    Settings = autoclass('android.provider.Settings')
+                    Uri = autoclass('android.net.Uri')
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                    intent.setData(Uri.parse("package:" + PythonActivity.mActivity.getPackageName()))
+                    PythonActivity.mActivity.startActivity(intent)
+                    print("⚠️ يرجى منح صلاحية إدارة جميع الملفات")
+            except Exception as e:
+                print("خطأ طلب الصلاحية:", e)
     # ═══════════════════════════════════════════════════
     #   دوال CSV (داخل الكلاس — self معرّف)
     # ═══════════════════════════════════════════════════
