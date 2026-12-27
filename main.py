@@ -1,13 +1,27 @@
 # -*- coding: utf-8 -*-
-from kivy.app import App
-from kivy.uix.screenmanager import ScreenManager
-from kivy.core.window import Window
-Window.softinput_mode = 'below_target'
-from kivy.resources import resource_add_path
-from kivy.utils import platform
+import csv
 import os
 import re
+import sqlite3
+import traceback
 from datetime import datetime
+
+from kivy.app import App
+from kivy.core.window import Window
+from kivy.graphics import Color, Rectangle
+from kivy.metrics import dp
+from kivy.resources import resource_add_path
+from kivy.uix.behaviors import ButtonBehavior
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.gridlayout import GridLayout
+from kivy.uix.label import Label
+from kivy.uix.popup import Popup
+from kivy.uix.screenmanager import ScreenManager
+from kivy.uix.scrollview import ScrollView
+from kivy.utils import platform
+
+Window.softinput_mode = 'below_target'
 
 # ✅ الاستيرادات
 from screens import (
@@ -26,6 +40,7 @@ from company_settings_screen import CompanySettingsScreen
 # ✅ مجلد التصدير الموحد
 EXPORT_DIR = "/storage/emulated/0/الفواتير/تصدير_CSV"
 
+CORE_TABLES = ("centers", "invoices", "clients", "receipts")
 
 # ═══════════════════════════════════════════════════
 #   قائمة الجداول المعروفة
@@ -68,19 +83,80 @@ def _extract_table_from_filename(filename):
     return base.split('_')[0].replace('.csv', '')
 
 
-def db_init():
+def _show_error_popup(title, message):
+    try:
+        Popup(
+            title=ar(title),
+            title_font=FONT_PATH,
+            title_size=dp(16),
+            content=Label(
+                text=ar(str(message)),
+                font_name=FONT_PATH,
+                font_size=dp(13),
+                halign='center',
+                valign='middle',
+                text_size=(dp(320), None),
+            ),
+            size_hint=(0.88, 0.45),
+        ).open()
+    except Exception as e:
+        print("⚠️ تعذر فتح نافذة الخطأ:", e)
+
+
+def _get_existing_tables(db_module):
+    db_module._init_paths()
+    conn = None
+    try:
+        conn = db_module.db_conn()
+        cur = conn.cursor()
+        return {
+            r[0]
+            for r in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+    finally:
+        if conn:
+            conn.close()
+
+
+def db_init(show_ui_errors=False):
+    """تهيئة قاعدة البيانات والترقيات بشكل آمن ومضمون"""
     import database as db
-    db.init_db()
-    db.init_year_management()
-    db.init_settings_table()   # ✅ تهيئة جدول الإعدادات
-    _migrate_dates_once(db)
-    print("✅ قاعدة البيانات جاهزة:", db.DB_PATH)
+
+    try:
+        db._init_paths()
+        db.init_db()
+
+        if hasattr(db, "init_year_management"):
+            db.init_year_management()
+        else:
+            print("⚠️ تحذير: init_year_management غير موجودة في database.py")
+
+        if hasattr(db, "init_settings_table"):
+            db.init_settings_table()
+        else:
+            print("⚠️ تحذير: init_settings_table غير موجودة في database.py")
+
+        _migrate_dates_once(db)
+
+        tables = _get_existing_tables(db)
+        missing_core = [t for t in CORE_TABLES if t not in tables]
+        if missing_core:
+            raise RuntimeError(f"الجداول الأساسية ناقصة بعد التهيئة: {missing_core}")
+
+        print("✅ قاعدة البيانات جاهزة:", db.DB_PATH)
+        return True
+    except Exception as e:
+        traceback.print_exc()
+        print("❌ خطأ تهيئة DB:", e)
+        if show_ui_errors:
+            _show_error_popup("خطأ قاعدة البيانات", f"تعذر تهيئة قاعدة البيانات:\n{e}")
+        return False
 
 
 def _migrate_dates_once(db):
     """تطبيع كل التواريخ القديمة بصيغة YYYY-MM-DD (آمنة للتكرار)"""
-    import sqlite3
-
     def _norm(s):
         if not s or not str(s).strip():
             return None
@@ -91,8 +167,9 @@ def _migrate_dates_once(db):
             return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
         return s
 
+    conn = None
     try:
-        conn = sqlite3.connect(db.DB_PATH)
+        conn = sqlite3.connect(db.DB_PATH, timeout=30)
         cur = conn.cursor()
         tables = [
             ("invoices", "date"),
@@ -103,7 +180,9 @@ def _migrate_dates_once(db):
         total_fixed = 0
         for table, col in tables:
             try:
-                cur.execute(f"SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL AND {col} != ''")
+                cur.execute(
+                    f"SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL AND {col} != ''"
+                )
                 for rid, d in cur.fetchall():
                     nd = _norm(d)
                     if nd and nd != d:
@@ -112,11 +191,13 @@ def _migrate_dates_once(db):
             except Exception as e:
                 print(f"تخطي {table}: {e}")
         conn.commit()
-        conn.close()
         if total_fixed:
             print(f"✅ تم تطبيع {total_fixed} تاريخ قديم")
     except Exception as e:
         print("خطأ في الترحيل:", e)
+    finally:
+        if conn:
+            conn.close()
 
 
 class AccountingApp(App):
@@ -140,8 +221,9 @@ class AccountingApp(App):
         except Exception as e:
             print("⚠️ تعذر إنشاء مجلد التصدير:", e)
 
-        # ⚠️ لا نُهيّئ قاعدة البيانات هنا — ننتظر on_start/on_resume
-        # بعد منح الصلاحية
+        # تهيئة مبدئية آمنة على سطح المكتب أو قبل شاشة أندرويد
+        if platform != 'android':
+            db_init(show_ui_errors=True)
 
         sm = ScreenManager()
         sm.add_widget(MainScreen(name='main'))
@@ -161,71 +243,80 @@ class AccountingApp(App):
         sm.add_widget(LoginScreen(name='login'))
         sm.add_widget(CompanySettingsScreen(name='company_settings'))
 
-        # ✅ تحديد الشاشة الابتدائية
-        # ملاحظة: في أول تشغيل قبل منح الصلاحية، نبدأ بـ main ثم نتحقق لاحقاً
-        # عند العودة من شاشة الصلاحية (on_resume) نُنفّذ التوجيه الصحيح.
         sm.current = 'main'
-
         return sm
 
-    def on_start(self):
-        if platform == 'android':
-            try:
-                from jnius import autoclass
-                Environment = autoclass('android.os.Environment')
-                if not Environment.isExternalStorageManager():
-                    Intent = autoclass('android.content.Intent')
-                    Settings = autoclass('android.provider.Settings')
-                    Uri = autoclass('android.net.Uri')
-                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
-                    intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                    intent.setData(Uri.parse("package:" + PythonActivity.mActivity.getPackageName()))
-                    PythonActivity.mActivity.startActivity(intent)
-                    print("⚠️ يرجى منح صلاحية إدارة جميع الملفات")
-                    return
-            except Exception as e:
-                print("خطأ طلب الصلاحية:", e)
-
-        # الصلاحية ممنوحة → تهيئة DB + توجيه الشاشة
-        try:
-            db_init()
-            import database as db
-            print("📁 DB_PATH =", db.DB_PATH)
-            print("📁 موجود؟", os.path.exists(db.DB_PATH))
-            self._route_start_screen()
-        except Exception as e:
-            print("❌ خطأ تهيئة DB:", e)
-
-    def on_resume(self):
-        """عند العودة من شاشة الصلاحية — نُهيّئ DB إن لم تُهيّأ"""
+    def _has_all_files_permission(self):
         if platform != 'android':
-            return
+            return True
         try:
             from jnius import autoclass
             Environment = autoclass('android.os.Environment')
-            if Environment.isExternalStorageManager():
-                import database as db
-                if not db.DB_PATH:
-                    try:
-                        db_init()
-                        print("✅ DB_PATH بعد منح الصلاحية =", db.DB_PATH)
-                        self._route_start_screen()
-                    except Exception as e:
-                        print("❌ خطأ تهيئة DB بعد الصلاحية:", e)
+            return bool(Environment.isExternalStorageManager())
         except Exception as e:
+            print("خطأ فحص صلاحية الملفات:", e)
+            return True
+
+    def _request_all_files_permission(self):
+        try:
+            from jnius import autoclass
+            Intent = autoclass('android.content.Intent')
+            Settings = autoclass('android.provider.Settings')
+            Uri = autoclass('android.net.Uri')
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+            intent.setData(Uri.parse("package:" + PythonActivity.mActivity.getPackageName()))
+            PythonActivity.mActivity.startActivity(intent)
+            print("⚠️ يرجى منح صلاحية إدارة جميع الملفات")
+        except Exception as e:
+            traceback.print_exc()
+            print("خطأ طلب الصلاحية:", e)
+
+    def on_start(self):
+        if platform == 'android' and not self._has_all_files_permission():
+            self._request_all_files_permission()
+            return
+
+        import database as db
+        ok = db_init(show_ui_errors=True)
+        print("📁 DB_PATH =", db.DB_PATH)
+        print("📁 موجود؟", os.path.exists(db.DB_PATH) if db.DB_PATH else False)
+        if ok:
+            self._route_start_screen()
+
+    def on_resume(self):
+        """عند العودة من شاشة الصلاحية أو الخلفية — نتحقق من الجداول وDB"""
+        if platform != 'android':
+            return
+        if not self._has_all_files_permission():
+            return
+
+        import database as db
+        try:
+            tables = _get_existing_tables(db) if db.DB_PATH else set()
+            missing_core = [t for t in CORE_TABLES if t not in tables]
+            if not db.DB_PATH or missing_core:
+                ok = db_init(show_ui_errors=True)
+                print("✅ DB_PATH بعد العودة =", db.DB_PATH)
+                if ok:
+                    self._route_start_screen()
+        except Exception as e:
+            traceback.print_exc()
             print("خطأ on_resume:", e)
+            db_init(show_ui_errors=True)
 
     def _route_start_screen(self):
         """يوجّه إلى login أو main حسب تفعيل الدخول"""
         try:
             import database as db
-            settings = db.get_all_settings()
-            if settings.get('login_enabled', '0') == '1':
-                self.root.current = 'login'
-                print("🔒 الدخول مفعّل — توجيه إلى شاشة الدخول")
-            else:
-                self.root.current = 'main'
-                print("🔓 الدخول معطّل — توجيه إلى الشاشة الرئيسية")
+            if hasattr(db, "get_all_settings"):
+                settings = db.get_all_settings()
+                if settings.get('login_enabled', '0') == '1':
+                    self.root.current = 'login'
+                    print("🔒 الدخول مفعّل — توجيه إلى شاشة الدخول")
+                    return
+            self.root.current = 'main'
+            print("🔓 الدخول معطّل — توجيه إلى الشاشة الرئيسية")
         except Exception as e:
             print("⚠️ توجيه الشاشة:", e)
 
@@ -234,10 +325,6 @@ class AccountingApp(App):
     # ═══════════════════════════════════════════════════
     def export_csv(self, *args):
         """تصدير جميع الجداول إلى مجلد الفواتير"""
-        import csv
-        from kivy.uix.popup import Popup
-        from kivy.uix.label import Label
-        from kivy.metrics import dp
         from database import db_conn
 
         export_dir = EXPORT_DIR
@@ -247,6 +334,7 @@ class AccountingApp(App):
             export_dir = self.user_data_dir
             os.makedirs(export_dir, exist_ok=True)
 
+        conn = None
         try:
             conn = db_conn()
             c = conn.cursor()
@@ -290,8 +378,6 @@ class AccountingApp(App):
                 except Exception as e:
                     errors.append(f"{label}: {e}")
 
-            conn.close()
-
             removed = 0
             if not errors:
                 removed = self._cleanup_old_csv(export_dir)
@@ -303,7 +389,7 @@ class AccountingApp(App):
             if errors:
                 msg += "\n\n" + ar("أخطاء:") + "\n" + "\n".join(ar(x) for x in errors)
 
-            popup = Popup(
+            Popup(
                 title=ar("✅ التصدير"),
                 title_font=FONT_PATH,
                 title_size=dp(18),
@@ -315,16 +401,14 @@ class AccountingApp(App):
                 ),
                 size_hint=(0.9, 0.75),
                 separator_color=(0.72, 0.55, 0.20, 1),
-            )
-            popup.open()
-        except Exception as e:
-            print("❌ خطأ التصدير:", e)
-            Popup(
-                title=ar("خطأ"),
-                title_font=FONT_PATH,
-                content=Label(text=str(e), font_name=FONT_PATH),
-                size_hint=(0.8, 0.3),
             ).open()
+        except Exception as e:
+            traceback.print_exc()
+            print("❌ خطأ التصدير:", e)
+            _show_error_popup("خطأ", str(e))
+        finally:
+            if conn:
+                conn.close()
 
     def _cleanup_old_csv(self, export_dir, keep_latest_only=True):
         """يحذف النسخ القديمة ويُبقي أحدث نسخة لكل جدول"""
@@ -383,37 +467,17 @@ class AccountingApp(App):
     # ═══════════════════════════════════════════════════
     def import_csv(self, *args):
         """استيراد أحدث نسخة من كل جدول في مجلد التصدير مباشرةً"""
-        from kivy.uix.popup import Popup
-        from kivy.uix.label import Label
-        from kivy.metrics import dp
-
         export_dir = EXPORT_DIR
         if not os.path.exists(export_dir):
-            Popup(
-                title=ar("خطأ"),
-                title_font=FONT_PATH,
-                content=Label(
-                    text=ar("مجلد التصدير غير موجود:") + "\n" + export_dir,
-                    font_name=FONT_PATH, font_size=dp(13),
-                    halign='center',
-                ),
-                size_hint=(0.85, 0.35),
-            ).open()
+            _show_error_popup("خطأ", "مجلد التصدير غير موجود:\n" + export_dir)
             return
 
         latest = self._find_latest_csv_per_table(export_dir)
         if not latest:
-            Popup(
-                title=ar("تنبيه"),
-                title_font=FONT_PATH,
-                content=Label(
-                    text=ar("لا توجد ملفات CSV في مجلد التصدير"),
-                    font_name=FONT_PATH, font_size=dp(14),
-                    halign='center',
-                ),
-                size_hint=(0.85, 0.35),
-            ).open()
+            _show_error_popup("تنبيه", "لا توجد ملفات CSV في مجلد التصدير")
             return
+
+        db_init(show_ui_errors=False)
 
         results = []
         for table in sorted(latest.keys()):
@@ -442,7 +506,6 @@ class AccountingApp(App):
 
     def _import_one_csv(self, filepath):
         """استيراد ملف CSV واحد — يُعيد (ok, message)"""
-        import csv
         from database import db_conn
 
         if not filepath or not os.path.exists(filepath):
@@ -453,6 +516,7 @@ class AccountingApp(App):
         if table not in KNOWN_TABLES:
             return False, f"جدول غير معروف: {table}"
 
+        conn = None
         try:
             with open(filepath, 'r', encoding='utf-8-sig') as f:
                 reader = csv.reader(f)
@@ -468,12 +532,10 @@ class AccountingApp(App):
             c.execute(f"PRAGMA table_info({table})")
             db_cols = [col[1] for col in c.fetchall()]
             if not db_cols:
-                conn.close()
                 return False, f"الجدول غير موجود في DB: {table}"
 
             common_cols = [col for col in header if col in db_cols]
             if not common_cols:
-                conn.close()
                 return False, "لا توجد أعمدة متطابقة"
 
             placeholders = ','.join(['?'] * len(common_cols))
@@ -494,30 +556,23 @@ class AccountingApp(App):
                     print(f"⚠️ تخطي صف في {table}: {e}")
 
             conn.commit()
-            conn.close()
 
             if failed:
                 return True, f"{inserted} صف (فشل {failed})"
             return True, f"{inserted} صف"
         except Exception as e:
+            traceback.print_exc()
             print("❌ خطأ الاستيراد:", e)
             return False, str(e)
+        finally:
+            if conn:
+                conn.close()
 
     # ═══════════════════════════════════════════════════
     #   استيراد يدوي (اختياري)
     # ═══════════════════════════════════════════════════
     def import_csv_manual(self, *args):
         """فتح نافذة اختيار ملف CSV يدوياً (دعم العربية الكامل)"""
-        from kivy.uix.popup import Popup
-        from kivy.uix.boxlayout import BoxLayout
-        from kivy.uix.button import Button
-        from kivy.uix.label import Label
-        from kivy.uix.scrollview import ScrollView
-        from kivy.uix.gridlayout import GridLayout
-        from kivy.uix.behaviors import ButtonBehavior
-        from kivy.metrics import dp
-        from kivy.graphics import Color, Rectangle
-
         try:
             import arabic_reshaper
             from bidi.algorithm import get_display
@@ -728,13 +783,10 @@ class AccountingApp(App):
 
     def _import_csv_file(self, selection):
         """استيراد ملف CSV واحد مع Popup للنتيجة (للاستخدام اليدوي)"""
-        from kivy.uix.popup import Popup
-        from kivy.uix.label import Label
-        from kivy.metrics import dp
-
         if not selection:
             return
 
+        db_init(show_ui_errors=False)
         ok, msg = self._import_one_csv(selection[0])
         title = ar("✅ تم الاستيراد") if ok else ar("⚠️ خطأ")
         Popup(
