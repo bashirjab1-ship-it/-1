@@ -20,14 +20,15 @@ from debtors_module import DebtorScreen, DebtorTransactionScreen
 from supplier_payments_module import SupplierPaymentScreen
 from balances_report import BalancesReportScreen
 from fiscal_year_module import FiscalYearScreen
+from login_screen import LoginScreen
+from company_settings_screen import CompanySettingsScreen
 
 # ✅ مجلد التصدير الموحد
 EXPORT_DIR = "/storage/emulated/0/الفواتير/تصدير_CSV"
 
 
 # ═══════════════════════════════════════════════════
-#   قائمة الجداول المعروفة (مرتبة من الأطول للأقصر
-#   لضمان استخراج صحيح لأسماء متعددة الأجزاء)
+#   قائمة الجداول المعروفة
 # ═══════════════════════════════════════════════════
 KNOWN_TABLES = [
     "invoice_items",
@@ -64,7 +65,6 @@ def _extract_table_from_filename(filename):
     for t in KNOWN_TABLES:
         if base.startswith(t + "_") or base == t + ".csv":
             return t
-    # fallback
     return base.split('_')[0].replace('.csv', '')
 
 
@@ -72,6 +72,7 @@ def db_init():
     import database as db
     db.init_db()
     db.init_year_management()
+    db.init_settings_table()   # ✅ تهيئة جدول الإعدادات
     _migrate_dates_once(db)
     print("✅ قاعدة البيانات جاهزة:", db.DB_PATH)
 
@@ -127,7 +128,6 @@ class AccountingApp(App):
         except Exception as e:
             print("⚠️ تعذر إنشاء مجلد الفواتير:", e)
 
-        # ✅ إضافة مسار الموارد
         if platform == 'android':
             resource_add_path('fonts')
             resource_add_path('PDFs')
@@ -135,7 +135,6 @@ class AccountingApp(App):
             resource_add_path(os.path.join(os.path.dirname(__file__), 'fonts'))
             resource_add_path(os.path.join(os.path.dirname(__file__), 'PDFs'))
 
-        # ✅ إنشاء مجلد التصدير
         try:
             os.makedirs(EXPORT_DIR, exist_ok=True)
         except Exception as e:
@@ -159,10 +158,17 @@ class AccountingApp(App):
         sm.add_widget(SupplierPaymentScreen(name='supplier_payment'))
         sm.add_widget(BalancesReportScreen(name='balances_report'))
         sm.add_widget(FiscalYearScreen(name='fiscal_year'))
+        sm.add_widget(LoginScreen(name='login'))
+        sm.add_widget(CompanySettingsScreen(name='company_settings'))
+
+        # ✅ تحديد الشاشة الابتدائية
+        # ملاحظة: في أول تشغيل قبل منح الصلاحية، نبدأ بـ main ثم نتحقق لاحقاً
+        # عند العودة من شاشة الصلاحية (on_resume) نُنفّذ التوجيه الصحيح.
+        sm.current = 'main'
+
         return sm
 
     def on_start(self):
-        # 1) طلب الصلاحية أولاً على Android
         if platform == 'android':
             try:
                 from jnius import autoclass
@@ -180,12 +186,13 @@ class AccountingApp(App):
             except Exception as e:
                 print("خطأ طلب الصلاحية:", e)
 
-        # 2) الصلاحية ممنوحة → تهيئة DB
+        # الصلاحية ممنوحة → تهيئة DB + توجيه الشاشة
         try:
             db_init()
             import database as db
             print("📁 DB_PATH =", db.DB_PATH)
             print("📁 موجود؟", os.path.exists(db.DB_PATH))
+            self._route_start_screen()
         except Exception as e:
             print("❌ خطأ تهيئة DB:", e)
 
@@ -202,13 +209,28 @@ class AccountingApp(App):
                     try:
                         db_init()
                         print("✅ DB_PATH بعد منح الصلاحية =", db.DB_PATH)
+                        self._route_start_screen()
                     except Exception as e:
                         print("❌ خطأ تهيئة DB بعد الصلاحية:", e)
         except Exception as e:
             print("خطأ on_resume:", e)
 
+    def _route_start_screen(self):
+        """يوجّه إلى login أو main حسب تفعيل الدخول"""
+        try:
+            import database as db
+            settings = db.get_all_settings()
+            if settings.get('login_enabled', '0') == '1':
+                self.root.current = 'login'
+                print("🔒 الدخول مفعّل — توجيه إلى شاشة الدخول")
+            else:
+                self.root.current = 'main'
+                print("🔓 الدخول معطّل — توجيه إلى الشاشة الرئيسية")
+        except Exception as e:
+            print("⚠️ توجيه الشاشة:", e)
+
     # ═══════════════════════════════════════════════════
-    #   تصدير CSV — قراءة الأعمدة تلقائياً + تعريب
+    #   تصدير CSV
     # ═══════════════════════════════════════════════════
     def export_csv(self, *args):
         """تصدير جميع الجداول إلى مجلد الفواتير"""
@@ -270,12 +292,10 @@ class AccountingApp(App):
 
             conn.close()
 
-            # 🧹 تنظيف النسخ القديمة بعد النجاح
             removed = 0
             if not errors:
                 removed = self._cleanup_old_csv(export_dir)
 
-            # ✅ تعريب كل النصوص
             msg = ar("تم التصدير إلى:") + "\n" + export_dir + "\n\n"
             msg += "\n".join(ar(x) for x in exported)
             if removed:
@@ -307,9 +327,7 @@ class AccountingApp(App):
             ).open()
 
     def _cleanup_old_csv(self, export_dir, keep_latest_only=True):
-        """
-        يحذف النسخ القديمة من ملفات CSV، ويُبقي فقط أحدث نسخة لكل جدول.
-        """
+        """يحذف النسخ القديمة ويُبقي أحدث نسخة لكل جدول"""
         latest = self._find_latest_csv_per_table(export_dir)
         keep_paths = set(latest.values())
 
@@ -328,12 +346,8 @@ class AccountingApp(App):
         return removed
 
     def _find_latest_csv_per_table(self, export_dir):
-        """
-        يبحث في مجلد التصدير عن أحدث ملف CSV لكل جدول.
-        يُعيد dict: {table_name: full_path}
-        """
+        """يبحث عن أحدث ملف CSV لكل جدول"""
         latest = {}
-
         if not os.path.exists(export_dir):
             return latest
 
@@ -345,12 +359,10 @@ class AccountingApp(App):
             if table not in KNOWN_TABLES:
                 continue
 
-            # ─── استخراج الطابع الزمني (YYYYMMDD_HHMMSS) ───
             m = re.search(r'_(\d{8}_\d{6})\.csv$', fname)
             if m:
-                ts_str = m.group(1)
                 try:
-                    ts = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
+                    ts = datetime.strptime(m.group(1), "%Y%m%d_%H%M%S")
                 except Exception:
                     ts = datetime.fromtimestamp(
                         os.path.getmtime(os.path.join(export_dir, fname))
@@ -361,20 +373,16 @@ class AccountingApp(App):
                 )
 
             full_path = os.path.join(export_dir, fname)
-
             if table not in latest or ts > latest[table][1]:
                 latest[table] = (full_path, ts)
 
         return {t: path for t, (path, _) in latest.items()}
 
     # ═══════════════════════════════════════════════════
-    #   استيراد CSV — أحدث نسخة تلقائياً (زر "استيراد" الحالي)
+    #   استيراد CSV — أحدث نسخة تلقائياً
     # ═══════════════════════════════════════════════════
     def import_csv(self, *args):
-        """
-        استيراد أحدث نسخة من كل جدول في مجلد التصدير مباشرةً.
-        (يُستدعى من زر "استيراد" الحالي في الواجهة)
-        """
+        """استيراد أحدث نسخة من كل جدول في مجلد التصدير مباشرةً"""
         from kivy.uix.popup import Popup
         from kivy.uix.label import Label
         from kivy.metrics import dp
@@ -407,7 +415,6 @@ class AccountingApp(App):
             ).open()
             return
 
-        # ─── استيراد كل جدول من أحدث ملف ───
         results = []
         for table in sorted(latest.keys()):
             path = latest[table]
@@ -421,9 +428,7 @@ class AccountingApp(App):
             except Exception as e:
                 results.append(f"❌ {label}: {e}")
 
-        msg = ar("نتيجة استيراد أحدث نسخة لكل جدول:") + "\n\n"
-        msg += "\n".join(results)
-
+        msg = ar("نتيجة استيراد أحدث نسخة لكل جدول:") + "\n\n" + "\n".join(results)
         Popup(
             title=ar("اكتمل الاستيراد"),
             title_font=FONT_PATH,
@@ -436,10 +441,7 @@ class AccountingApp(App):
         ).open()
 
     def _import_one_csv(self, filepath):
-        """
-        استيراد ملف CSV واحد.
-        يُعيد (ok: bool, message: str) — بدون Popup.
-        """
+        """استيراد ملف CSV واحد — يُعيد (ok, message)"""
         import csv
         from database import db_conn
 
@@ -448,7 +450,6 @@ class AccountingApp(App):
 
         basename = os.path.basename(filepath)
         table = _extract_table_from_filename(basename)
-
         if table not in KNOWN_TABLES:
             return False, f"جدول غير معروف: {table}"
 
@@ -480,7 +481,6 @@ class AccountingApp(App):
 
             inserted = 0
             failed = 0
-
             for row in rows:
                 try:
                     values = [row[header.index(col)] for col in common_cols]
@@ -504,13 +504,10 @@ class AccountingApp(App):
             return False, str(e)
 
     # ═══════════════════════════════════════════════════
-    #   استيراد يدوي (اختيار ملف) — اختياري
+    #   استيراد يدوي (اختياري)
     # ═══════════════════════════════════════════════════
     def import_csv_manual(self, *args):
-        """
-        فتح نافذة اختيار ملف CSV يدوياً (مع دعم العربية الكامل).
-        استخدمها من زر إضافي إن أردت الاختيار اليدوي.
-        """
+        """فتح نافذة اختيار ملف CSV يدوياً (دعم العربية الكامل)"""
         from kivy.uix.popup import Popup
         from kivy.uix.boxlayout import BoxLayout
         from kivy.uix.button import Button
@@ -521,7 +518,6 @@ class AccountingApp(App):
         from kivy.metrics import dp
         from kivy.graphics import Color, Rectangle
 
-        # ─── دالة تشكيل العربية ───
         try:
             import arabic_reshaper
             from bidi.algorithm import get_display
@@ -545,7 +541,6 @@ class AccountingApp(App):
 
         state = {"path": start_dir, "selected": None}
 
-        # ─── صف قابل للنقر ───
         class FileRow(ButtonBehavior, BoxLayout):
             def __init__(self, name, is_dir, full_path, **kw):
                 super().__init__(**kw)
@@ -565,10 +560,8 @@ class AccountingApp(App):
 
                 icon_text = "📁" if is_dir else "📄"
                 icon_lbl = Label(
-                    text=icon_text,
-                    font_size=dp(18),
-                    size_hint_x=None,
-                    width=dp(34),
+                    text=icon_text, font_size=dp(18),
+                    size_hint_x=None, width=dp(34),
                 )
                 self.add_widget(icon_lbl)
 
@@ -578,24 +571,18 @@ class AccountingApp(App):
                     shaped = name
 
                 name_lbl = Label(
-                    text=shaped,
-                    font_name=FONT_PATH,
-                    font_size=dp(14),
+                    text=shaped, font_name=FONT_PATH, font_size=dp(14),
                     color=(0.95, 0.95, 0.95, 1),
-                    halign='right',
-                    valign='middle',
-                    size_hint_x=1,
+                    halign='right', valign='middle', size_hint_x=1,
                 )
                 name_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
                 self.add_widget(name_lbl)
 
                 if is_dir:
                     arrow = Label(
-                        text="›",
-                        font_size=dp(20),
+                        text="›", font_size=dp(20),
                         color=(0.7, 0.7, 0.7, 1),
-                        size_hint_x=None,
-                        width=dp(20),
+                        size_hint_x=None, width=dp(20),
                     )
                     self.add_widget(arrow)
 
@@ -610,7 +597,6 @@ class AccountingApp(App):
                 else:
                     self._bg_color.rgba = (0.22, 0.22, 0.22, 1)
 
-        # ─── حاوية الصفوف ───
         rows_box = GridLayout(cols=1, spacing=dp(1),
                               size_hint_y=None, padding=0)
         rows_box.bind(minimum_height=rows_box.setter('height'))
@@ -620,13 +606,10 @@ class AccountingApp(App):
 
         path_label = Label(
             text=_shape_ar("المسار:") + " " + start_dir,
-            font_name=FONT_PATH,
-            font_size=dp(11),
+            font_name=FONT_PATH, font_size=dp(11),
             color=(0.65, 0.65, 0.65, 1),
-            size_hint_y=None,
-            height=dp(28),
-            halign='center',
-            valign='middle',
+            size_hint_y=None, height=dp(28),
+            halign='center', valign='middle',
             text_size=(None, dp(28)),
         )
 
@@ -650,7 +633,6 @@ class AccountingApp(App):
                 elif name.lower().endswith('.csv'):
                     files.append(name)
 
-            # ✅ ترتيب الملفات من الأحدث للأقدم
             def _get_ts(path):
                 m = re.search(r'_(\d{8}_\d{6})\.csv$', os.path.basename(path))
                 if m:
@@ -694,11 +676,9 @@ class AccountingApp(App):
             if not dirs and not files:
                 empty = Label(
                     text=_shape_ar("لا توجد ملفات CSV في هذا المجلد"),
-                    font_name=FONT_PATH,
-                    font_size=dp(14),
+                    font_name=FONT_PATH, font_size=dp(14),
                     color=(0.6, 0.6, 0.6, 1),
-                    size_hint_y=None,
-                    height=dp(60),
+                    size_hint_y=None, height=dp(60),
                 )
                 rows_box.add_widget(empty)
 
@@ -706,7 +686,6 @@ class AccountingApp(App):
 
         refresh_rows(start_dir)
 
-        # ─── التخطيط العام ───
         content = BoxLayout(orientation='vertical')
         content.add_widget(scroll)
         content.add_widget(path_label)
@@ -730,11 +709,9 @@ class AccountingApp(App):
 
         popup = Popup(
             title=ar("اختر ملف CSV للاستيراد"),
-            title_font=FONT_PATH,
-            title_size=dp(18),
+            title_font=FONT_PATH, title_size=dp(18),
             title_color=(1, 1, 1, 1),
-            content=content,
-            size_hint=(0.95, 0.9),
+            content=content, size_hint=(0.95, 0.9),
             separator_color=(0.72, 0.55, 0.20, 1),
         )
 
@@ -761,8 +738,7 @@ class AccountingApp(App):
         ok, msg = self._import_one_csv(selection[0])
         title = ar("✅ تم الاستيراد") if ok else ar("⚠️ خطأ")
         Popup(
-            title=title,
-            title_font=FONT_PATH,
+            title=title, title_font=FONT_PATH,
             content=Label(
                 text=msg, font_name=FONT_PATH, font_size=dp(14),
                 halign='center', valign='middle',

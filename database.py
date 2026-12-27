@@ -14,25 +14,19 @@ def _init_paths():
         return
 
     if platform == 'android':
-        # ✅ المسار المفضّل: مجلد ظاهر في مدير الملفات
-        preferred = "/storage/emulated/0/AccountingApp"
+        # ✅ في APK: استخدم مجلد التطبيق الخاص (مضمون وقابل للكتابة)
         try:
-            os.makedirs(preferred, exist_ok=True)
-            test_file = os.path.join(preferred, ".write_test")
-            with open(test_file, "w") as f:
-                f.write("ok")
-            os.remove(test_file)
-            DB_FOLDER = preferred
-        except Exception as e:
-            print("⚠️ تعذر الوصول إلى", preferred, ":", e)
-            # احتياطي: user_data_dir
+            from android import mActivity
+            app_files_dir = mActivity.getFilesDir().getAbsolutePath()
+            DB_FOLDER = os.path.join(app_files_dir, "AccountingApp")
+            print("📁 APK: استخدام مجلد التطبيق الخاص:", DB_FOLDER)
+        except Exception:
+            # Pydroid أو بيئة أخرى: استخدم المسار الخارجي
+            preferred = "/storage/emulated/0/AccountingApp"
             try:
-                from kivy.app import App
-                app = App.get_running_app()
-                if app:
-                    DB_FOLDER = os.path.join(app.user_data_dir, "AccountingApp")
-                else:
-                    DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
+                os.makedirs(preferred, exist_ok=True)
+                DB_FOLDER = preferred
+                print("📁 Pydroid: استخدام المسار الخارجي:", DB_FOLDER)
             except Exception:
                 DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
     else:
@@ -47,8 +41,6 @@ def _init_paths():
     DB_PATH = os.path.join(DB_FOLDER, "accounting_app.db")
     print("📁 DB_PATH =", DB_PATH)
     print("📁 موجود؟", os.path.exists(DB_PATH))
-
-
 def db_conn():
     _init_paths()
     try:
@@ -220,6 +212,10 @@ def init_db():
     })
     
     conn.close()
+    
+
+# ✅ تهيئة جدول الإعدادات
+    init_settings_table()
 # ============ 🔢 توليد أرقام تلقائية ============
 def get_next_invoice_number():
     """رقم الفاتورة التالي داخل السنة الحالية"""
@@ -2217,3 +2213,67 @@ def get_year_summary(year):
         'client_net': total_inv - total_rec,
         'supplier_net': total_exp - total_sup_pay,
     }
+# ═══════════════════════════════════════════════════════
+#   إعدادات التطبيق (الشركة + الدخول)
+# ═══════════════════════════════════════════════════════
+
+def init_settings_table():
+    """إنشاء جدول الإعدادات + القيم الافتراضية"""
+    conn = db_conn()
+    c = conn.cursor()
+
+    c.execute('''CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+    )''')
+
+    defaults = {
+        'company_name_ar': 'النبيل لخدمات الشحن والتخليص الجمركي',
+        'company_name_ar_short': 'النبيل للشحن والتخليص',
+        'company_name_ar_line1': 'النبيل لخدمات الشحن',
+        'company_name_ar_line2': 'والتخليص الجمركي',
+        'company_name_en': 'AL-NABEEL',
+        'company_name_en_sub': 'Shipping & Customs Clearance',
+        'company_phone': 'هاتف: 777400606  |  730200033',
+        'company_phone_short': '777400606 | 730200033',
+        'company_phone_1': '777400606',      # 🆕
+        'company_phone_2': '730200033',      # 🆕
+        'company_logo_path': '',
+        'login_enabled': '0',
+        'login_username': 'admin',
+        'login_password': 'admin',
+    }
+
+    for key, value in defaults.items():
+        c.execute('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+                  (key, value))
+
+    conn.commit()
+    conn.close()
+
+
+def get_setting(key, default=''):
+    conn = db_conn()
+    c = conn.cursor()
+    c.execute('SELECT value FROM app_settings WHERE key=?', (key,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    conn = db_conn()
+    c = conn.cursor()
+    c.execute('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
+              (key, str(value)))
+    conn.commit()
+    conn.close()
+
+
+def get_all_settings():
+    conn = db_conn()
+    c = conn.cursor()
+    c.execute('SELECT key, value FROM app_settings')
+    data = {row[0]: row[1] for row in c.fetchall()}
+    conn.close()
+    return data    

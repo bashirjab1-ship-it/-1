@@ -548,7 +548,7 @@ class MainScreen(Screen):
 
         reports_card = make_card(padding=[12, 12], spacing=10)
         reports_card.size_hint_y = None
-        reports_card.height = 250   # صفّان
+        reports_card.height = 250
 
         # ---- الصف 1: تقرير الأرصدة + السنوات المالية ----
         row_r1 = BoxLayout(orientation='horizontal',
@@ -586,9 +586,21 @@ class MainScreen(Screen):
 
         reports_card.add_widget(row_r2)
 
+        # ---- الصف 3: إعدادات الشركة (زر كامل العرض) ----
+        b_settings = make_button("⚙ إعدادات الشركة", BTN_GOLD, size=36, height=None)
+        b_settings.size_hint_y = None
+        b_settings.height = 80
+        b_settings.bind(on_release=self.go_company_settings)
+        reports_card.add_widget(b_settings)
+
+        # ضبط ارتفاع البطاقة ليتسع للصفوف الثلاثة (3 × 100 + الفراغات)
+        reports_card.height = 370
+
         main.add_widget(reports_card)
 
-        # ============ زر الخروج ============
+        # ══════════════════════════════════════════════
+        #   زر الخروج
+        # ══════════════════════════════════════════════
         main.add_widget(BoxLayout(size_hint_y=None, height=30))
 
         b_exit = make_button("× خروج", BTN_RED, size=FONT_BUTTON, height=None)
@@ -603,6 +615,12 @@ class MainScreen(Screen):
         root.add_widget(scroll)
 
         self.add_widget(root)
+
+    # ══════════════════════════════════════════════
+    #   الانتقال إلى شاشة إعدادات الشركة
+    # ══════════════════════════════════════════════
+    def go_company_settings(self, *args):
+        self.manager.current = 'company_settings'
 
     # ========================================================
     #   دوال التنقل

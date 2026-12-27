@@ -2,15 +2,7 @@
 """
 مولّد تقارير وفواتير - النبيل لخدمات الشحن والتخليص الجمركي
 يُخرج ملفات HTML مطابقة لهوية التصميم (كحلي + ذهبي) قابلة للحفظ والطباعة كـ PDF على أندرويد
-مع دعم تلقائي لـ reportlab إن وُجد (اختياري).
-
-نفس واجهة الدوال الأصلية:
-    generate_invoice_pdf
-    generate_receipt_pdf
-    generate_statement_pdf
-    generate_balances_pdf
-    generate_supplier_statement_pdf
-    generate_debtor_statement_pdf
+مع دعم تلقائي لـ reportlab إن وُجد (اختياري) + قراءة الإعدادات من قاعدة البيانات.
 """
 import os
 from datetime import datetime
@@ -25,7 +17,7 @@ except Exception:
     HAS_REPORTLAB = False
 
 
-# ============ بيانات الشركة ============
+# ============ بيانات الشركة (قيم افتراضية احتياطية) ============
 COMPANY_NAME_AR = "النبيل لخدمات الشحن والتخليص الجمركي"
 COMPANY_NAME_AR_SHORT = "النبيل للشحن والتخليص"
 COMPANY_NAME_AR_LINE1 = "النبيل لخدمات الشحن"
@@ -37,8 +29,6 @@ COMPANY_PHONE_SHORT = "777400606 | 730200033"
 
 
 # ============ مجلد حفظ الملفات ============
-# ============ مجلد حفظ الملفات (موحد) ============
-# ============ مجلد حفظ موحّد (ظاهر في مدير الملفات) ============
 INVOICES_FOLDER = "/storage/emulated/0/الفواتير"
 
 
@@ -60,7 +50,39 @@ def _get_pdf_folder():
 PDF_FOLDER = _get_pdf_folder()
 
 
-
+# ============ قراءة إعدادات الشركة من قاعدة البيانات ============
+def _get_company_settings():
+    try:
+        import database as db
+        s = db.get_all_settings()
+        return {
+            'name_ar': s.get('company_name_ar') or COMPANY_NAME_AR,
+            'name_ar_short': s.get('company_name_ar_short') or COMPANY_NAME_AR_SHORT,
+            'name_ar_line1': s.get('company_name_ar_line1') or COMPANY_NAME_AR_LINE1,
+            'name_ar_line2': s.get('company_name_ar_line2') or COMPANY_NAME_AR_LINE2,
+            'name_en': s.get('company_name_en') or COMPANY_NAME_EN,
+            'name_en_sub': s.get('company_name_en_sub') or COMPANY_NAME_EN_SUB,
+            'phone': s.get('company_phone') or COMPANY_PHONE,
+            'phone_short': s.get('company_phone_short') or COMPANY_PHONE_SHORT,
+            'phone1': s.get('company_phone_1') or '',     # 🆕
+            'phone2': s.get('company_phone_2') or '',     # 🆕
+            'logo_path': s.get('company_logo_path') or '',
+        }
+    except Exception as e:
+        print("❌ _get_company_settings فشلت:", e)
+        return {
+            'name_ar': COMPANY_NAME_AR,
+            'name_ar_short': COMPANY_NAME_AR_SHORT,
+            'name_ar_line1': COMPANY_NAME_AR_LINE1,
+            'name_ar_line2': COMPANY_NAME_AR_LINE2,
+            'name_en': COMPANY_NAME_EN,
+            'name_en_sub': COMPANY_NAME_EN_SUB,
+            'phone': COMPANY_PHONE,
+            'phone_short': COMPANY_PHONE_SHORT,
+            'phone1': '',
+            'phone2': '',
+            'logo_path': '',
+        }
 
 
 # ============ دوال مساعدة ============
@@ -90,7 +112,7 @@ def _esc(v, default="—"):
 
 
 def _build_filepath(prefix, client_name=None, filename=None, ext=".html"):
-    folder = _get_pdf_folder()   # ← أضف هذا السطر
+    folder = _get_pdf_folder()
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         if client_name:
@@ -101,13 +123,52 @@ def _build_filepath(prefix, client_name=None, filename=None, ext=".html"):
     else:
         base = os.path.splitext(str(filename))[0]
     base = base.replace("/", "_").replace("\\", "_")
-    return os.path.join(folder, base + ext)   # ← استخدم folder هنا
+    return os.path.join(folder, base + ext)
+
 
 # ============ قالب HTML العام ============
 def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     now_str = datetime.now().strftime("%Y-%m-%d  %H:%M")
     page_size = "A4 landscape" if landscape_mode else "A4 portrait"
     landscape_cls = " landscape" if landscape_mode else ""
+
+    # ✅ قراءة الإعدادات من قاعدة البيانات
+    cs = _get_company_settings()
+
+    # ✅ استخراج رقمي الهاتف منفصلين من الحقل الكامل
+    # الحقل الكامل مثلاً: "هاتف: 777400606  |  730200033"
+    # نستخرج الأرقام فقط
+    import re as _re
+    raw_phone = cs.get('phone', '') or ''
+    phones = _re.findall(r'\d{6,}', raw_phone)
+    # ✅ استخدام الحقول المنفصلة للهاتف
+    phone1 = (cs.get('phone1') or '').strip()
+    phone2 = (cs.get('phone2') or '').strip()
+    
+    # احتياطي: إذا فارغة، حاول الـ regex من company_phone
+    if not phone1 and not phone2:
+        import re as _re
+        raw_phone = cs.get('phone', '') or ''
+        candidates = _re.findall(r'\d[\d\s\-]*\d', raw_phone)
+        clean_nums = [_re.sub(r'\D', '', c) for c in candidates]
+        clean_nums = [n for n in clean_nums if len(n) >= 4]
+        phone1 = clean_nums[0] if len(clean_nums) > 0 else ''
+        phone2 = clean_nums[1] if len(clean_nums) > 1 else ''
+    
+    print(f"📞 phone1={phone1!r}, phone2={phone2!r}")
+    # ✅ الشعار: صورة مخصصة إن وُجدت، وإلا الدائرة الذهبية بحرف "ن"
+    logo_path = cs.get('logo_path', '').strip()
+    if logo_path and os.path.exists(logo_path):
+        logo_url = "file://" + logo_path.replace("\\", "/")
+        logo_html = (
+            "<div class='logo' style='background:#FFFFFF; padding:0; "
+            "overflow:hidden'>"
+            "<img src='{url}' style='width:100%; height:100%; "
+            "object-fit:cover; border-radius:50%' />"
+            "</div>"
+        ).format(url=escape(logo_url))
+    else:
+        logo_html = "<div class='logo'>ن</div>"
 
     return """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -141,7 +202,6 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   }}
   .btn:hover {{ background: #1a3f66; }}
 
-  /* ===== ورقة A4 ===== */
   .sheet {{
     width: 210mm;
     min-height: 297mm;
@@ -156,11 +216,11 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     min-height: 210mm;
   }}
 
-  /* ===== رأس الصفحة (78pt = 27.5mm) ===== */
+  /* ===== رأس الصفحة ===== */
   .header {{
     background: #0F2C4C;
     color: #FFFFFF;
-    height: 27.5mm;
+    height: 32mm;
     padding: 0 16px;
     border-bottom: 3px solid #C9A227;
     display: grid;
@@ -168,9 +228,9 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     align-items: center;
     gap: 12px;
   }}
-  .header-right {{ text-align: right; line-height: 1.35; }}
-  .header-right .ar1 {{ font-size: 12.75pt; font-weight: bold; }}
-  .header-right .ar2 {{ font-size: 9pt; color: #E8D9A8; }}
+  .header-right {{ text-align: right; line-height: 1.5; }}
+  .header-right .ar1 {{ font-size: 12.75pt; font-weight: bold; color: #FFFFFF; }}
+  .header-right .ar-phone {{ font-size: 8.25pt; color: #E8D9A8; }}
   .logo {{
     width: 46px; height: 46px; border-radius: 50%;
     background: #C9A227; color: #FFFFFF;
@@ -178,11 +238,10 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     display: flex; align-items: center; justify-content: center;
     font-size: 16pt; font-weight: bold;
   }}
-  .header-left {{ text-align: left; line-height: 1.35; }}
+  .header-left {{ text-align: left; line-height: 1.5; }}
   .header-left .en1 {{ font-size: 11.25pt; font-weight: bold; color: #C9A227; }}
-  .header-left .en2 {{ font-size: 8.25pt; color: #E8D9A8; }}
+  .header-left .en-phone {{ font-size: 8.25pt; color: #E8D9A8; }}
 
-  /* ===== شريط العنوان (32pt = 11.3mm) ===== */
   .title-bar {{
     background: #EEF2F7; color: #0F2C4C;
     height: 11.3mm;
@@ -193,12 +252,8 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     border-bottom: 1px solid #C9A227;
   }}
 
-  /* ===== المحتوى (padding 9.88mm يطابق margin=28pt) ===== */
-  .content {{
-    padding: 2.1mm 9.88mm 9.88mm;
-  }}
+  .content {{ padding: 2.1mm 9.88mm 9.88mm; }}
 
-  /* ===== بطاقة المعلومات (72pt = 25.4mm) ===== */
   .info-card {{
     background: #EEF2F7;
     border: 1.2px solid #C9A227;
@@ -206,7 +261,6 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     height: 25.4mm;
     padding: 2mm 14px;
     margin-top: 2.1mm;
-    margin-bottom: 0;
     display: flex; flex-direction: column; justify-content: center;
   }}
   .info-top {{
@@ -226,11 +280,10 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   }}
   .info-grid small {{
     display: block; color: #5A6B7D;
-    font-size: 7.5pt; margin-bottom: 0;
+    font-size: 7.5pt;
   }}
   .info-grid span {{ font-size: 9.75pt; font-weight: bold; }}
 
-  /* ===== الجداول: رأس 26pt و صف 26pt (9.17mm) ===== */
   table {{
     width: 100%; border-collapse: collapse;
     margin-top: 1.4mm;
@@ -242,45 +295,36 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     padding: 0 5px;
     border: 0.5px solid #C9A227;
     font-weight: bold;
-    font-size: 9pt;
   }}
   td {{
     height: 9.17mm;
     padding: 0 5px;
     border: 0.4px solid #D6DEE8;
     text-align: center; vertical-align: middle;
-    font-size: 9pt;
   }}
   tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
   tbody tr:nth-child(odd) td {{ background: #F8FAFC; }}
 
-  /* ===== جدول السائقين (3 أعمدة + حدود رأسية) ===== */
   .drivers-table {{
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 1.4mm;
-    font-size: 9pt;
+    width: 100%; border-collapse: collapse;
+    margin-top: 1.4mm; font-size: 9pt;
     border-top: 2px solid #0F2C4C;
   }}
   .drivers-table thead th {{
     background: #C9A227 !important;
     color: #0F2C4C !important;
-    font-weight: bold;
-    text-align: center;
-    height: 9.17mm;
-    padding: 0 5px;
+    font-weight: bold; text-align: center;
+    height: 9.17mm; padding: 0 5px;
     border: 0.8px solid #0F2C4C !important;
   }}
   .drivers-table td {{
-    text-align: center;
-    height: 9.17mm;
+    text-align: center; height: 9.17mm;
     padding: 0 5px;
     border: 0.4px solid #B8C4D4 !important;
     background: #F8FAFC;
   }}
   .drivers-table tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
 
-  /* ===== صف الرصيد الافتتاحي ===== */
   tr.opening td {{
     background: #E8D9A8 !important;
     color: #C9A227 !important;
@@ -288,14 +332,12 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     border-top: 0.8px solid #C9A227;
   }}
 
-  /* ===== صندوق الإجمالي (42pt = 14.8mm) ===== */
   .total-box {{
     margin-top: 3.5mm;
     background: #0F2C4C; color: #FFFFFF;
     border: 1.2px solid #C9A227;
     border-top: 3px solid #C9A227;
-    height: 14.8mm;
-    padding: 0 18px;
+    height: 14.8mm; padding: 0 18px;
     display: flex; justify-content: space-between; align-items: center;
     font-size: 11.25pt; gap: 10px;
   }}
@@ -303,40 +345,28 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   .total-box .mid {{ color: #E8D9A8; font-size: 8.25pt; }}
   .total-box .total-amt {{ color: #FFFFFF; font-size: 16.5pt; font-weight: bold; }}
 
-  /* ===== صندوق الملاحظات (28pt = 9.9mm min) ===== */
   .notes-wrapper {{
     display: grid;
     grid-template-columns: 24mm 1fr;
-    gap: 0;
     margin-top: 2.8mm;
     min-height: 9.9mm;
     border: 0.6px solid #C9A227;
   }}
   .notes-label {{
-    background: #C9A227;
-    color: #0F2C4C;
-    font-weight: bold;
-    font-size: 9.75pt;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    background: #C9A227; color: #0F2C4C;
+    font-weight: bold; font-size: 9.75pt;
+    display: flex; align-items: center; justify-content: center;
     padding: 0 4px;
   }}
   .notes-content {{
-    background: #FFF9E6;
-    padding: 4px 14px;
-    font-size: 9pt;
-    color: #0F2C4C;
-    text-align: right;
-    line-height: 1.6;
+    background: #FFF9E6; padding: 4px 14px;
+    font-size: 9pt; color: #0F2C4C;
+    text-align: right; line-height: 1.6;
     display: flex; align-items: center;
   }}
 
-  /* ===== الملخص السفلي (58pt ≈ 20.5mm) ===== */
   .summary-grid {{
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr);
     margin-top: 3.5mm;
     min-height: 20.5mm;
     background: #EEF2F7;
@@ -355,17 +385,14 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
   }}
   .summary-card strong {{ font-size: 11.25pt; }}
 
-  /* ===== الألوان الدلالية ===== */
   .red {{ color: #C0392B !important; }}
   .green {{ color: #1E8449 !important; }}
   .gold {{ color: #C9A227 !important; }}
   .dark {{ color: #0F2C4C !important; }}
 
-  /* ===== التوقيعات ===== */
   .sig-grid {{
     display: flex; justify-content: space-around;
-    margin-top: 26mm;
-    text-align: center; gap: 20px;
+    margin-top: 26mm; text-align: center; gap: 20px;
   }}
   .sig-line {{
     width: 50mm;
@@ -374,7 +401,6 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     color: #0F2C4C; font-size: 9pt;
   }}
 
-  /* ===== التذييل ===== */
   .footer {{
     border-top: 1px solid #C9A227;
     height: 14mm;
@@ -384,20 +410,16 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     background: #F8FAFC; gap: 10px;
   }}
 
-  /* ===== تقرير الأرصدة ===== */
   .cols-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }}
   .col-panel table {{ font-size: 7.5pt; margin-top: 1mm; }}
   .col-panel th {{ height: 8mm; padding: 0 3px; font-size: 8.25pt; }}
   .col-panel td {{ height: 8mm; padding: 0 3px; font-size: 7.5pt; }}
   .scroll-x {{ overflow-x: auto; }}
 
-  /* ===== الطباعة ===== */
   @media print {{
     .toolbar {{ display: none; }}
-    .sheet {{
-      margin: 0; box-shadow: none; border: none;
-      width: auto; min-height: auto;
-    }}
+    .sheet {{ margin: 0; box-shadow: none; border: none;
+              width: auto; min-height: auto; }}
     body {{ background: #FFFFFF; }}
     .scroll-x {{ overflow: visible; }}
   }}
@@ -411,12 +433,14 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
     <div class="header">
       <div class="header-right">
         <div class="ar1">{COMPANY_NAME_AR_LINE1}</div>
-        <div class="ar2">{COMPANY_NAME_AR_LINE2}</div>
+        <div class="ar-phone">{AR_PHONE_1}</div>
+        <div class="ar-phone">{AR_PHONE_2}</div>
       </div>
-      <div class="logo">ن</div>
+      {logo_html}
       <div class="header-left">
         <div class="en1">{COMPANY_NAME_EN}</div>
-        <div class="en2">{COMPANY_NAME_EN_SUB}</div>
+        <div class="en-phone">{EN_PHONE_1}</div>
+        <div class="en-phone">{EN_PHONE_2}</div>
       </div>
     </div>
     <div class="title-bar">{title}</div>
@@ -424,7 +448,7 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
       {body_html}
     </div>
     <div class="footer">
-      <span>{COMPANY_PHONE}</span>
+      <span>{FOOTER_PHONES}</span>
       <span>{COMPANY_NAME_AR}</span>
       <span>تاريخ الطباعة: {now_str}</span>
     </div>
@@ -434,15 +458,25 @@ def _render_html_document(title, subtitle, body_html, landscape_mode=False):
         title=_esc(title, ""),
         page_size=page_size,
         landscape_cls=landscape_cls,
-        COMPANY_NAME_AR=COMPANY_NAME_AR,
-        COMPANY_NAME_AR_LINE1=COMPANY_NAME_AR_LINE1,
-        COMPANY_NAME_AR_LINE2=COMPANY_NAME_AR_LINE2,
-        COMPANY_NAME_EN=COMPANY_NAME_EN,
-        COMPANY_NAME_EN_SUB=COMPANY_NAME_EN_SUB,
-        COMPANY_PHONE=COMPANY_PHONE,
+        COMPANY_NAME_AR=cs['name_ar'],
+        COMPANY_NAME_AR_LINE1=cs['name_ar_line1'],
+        COMPANY_NAME_AR_LINE2=cs['name_ar_line2'],
+        COMPANY_NAME_EN=cs['name_en'],
+        COMPANY_NAME_EN_SUB=cs['name_en_sub'],
+        AR_PHONE_1=("هاتف: " + phone1) if phone1 else "",
+        AR_PHONE_2=phone2,
+        EN_PHONE_1=("Phone: " + phone1) if phone1 else "",
+        EN_PHONE_2=phone2,
+        FOOTER_PHONES=(
+            "رقم الهاتف: {}  |  {}".format(phone1, phone2)
+            if phone1 and phone2 else
+            ("رقم الهاتف: " + phone1 if phone1 else "")
+        ),
+        logo_html=logo_html,
         body_html=body_html,
         now_str=now_str,
     )
+
 
 def _save_html(filepath, html):
     with open(filepath, "w", encoding="utf-8") as f:
@@ -461,7 +495,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
     total = data.get("amount", 0) or 0
     notes = str(data.get("notes") or "").strip()
 
-    # ─── صفوف العناصر ───
     rows_html = []
     if not items:
         rows_html.append(
@@ -485,7 +518,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             "</tr>".format(idx, _esc(desc), _fmt_num(amt, ""))
         )
 
-    # ─── جدول السائقين (3 أعمدة مع حدود رأسية — مطابق لـ reportlab) ───
     drivers_html = ""
     if drivers:
         d_rows = []
@@ -520,7 +552,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
         </table>
         """.format("".join(d_rows))
 
-    # ─── صندوق الملاحظات (أسفل صندوق الإجمالي كما في reportlab) ───
     notes_html = ""
     if notes:
         max_chars = 100
@@ -648,9 +679,6 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # ─── إعادة ترتيب الأعمدة إلى الترتيب الجديد:
-    #     من (date, doc_no, stmt_no, center, desc, amount, rtype)
-    #     إلى (date, doc_no, rtype, stmt_no, center, desc, amount)
     reordered_rows = []
     for row in (rows or []):
         if len(row) >= 7:
@@ -663,22 +691,20 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
 
     html_rows = []
 
-    # ─── صف الرصيد الافتتاحي (بالترتيب الجديد) ───
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
         html_rows.append(
             "<tr class='opening'>"
-            "<td>—</td>"                # التاريخ
-            "<td>—</td>"                # رقم المستند
-            "<td>افتتاحي</td>"          # النوع
-            "<td>—</td>"                # رقم البيان
-            "<td>—</td>"                # المركز
+            "<td>—</td>"
+            "<td>—</td>"
+            "<td>افتتاحي</td>"
+            "<td>—</td>"
+            "<td>—</td>"
             "<td style='text-align:right'>رصيد افتتاحي (سنة {})</td>"
             "<td>{}</td>"
             "</tr>".format(_esc(year_txt), _fmt_num(abs(opening_val)))
         )
 
-    # ─── صفوف الحركات ───
     for row in reordered_rows:
         vals = list(row) + ["—"] * max(0, 7 - len(row))
         date, doc_no, rtype, stmt_no, center, desc, amount = vals[:7]
@@ -706,7 +732,6 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
             )
         )
 
-    # ─── حالة الرصيد النهائي ───
     if balance > 0:
         status_txt = "عليكم: {}".format(_fmt_num(balance))
         status_cls = "red"
@@ -756,7 +781,6 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         status=status_txt,
     )
 
-    # ملاحظة: reportlab يستخدم A4 portrait لكشف الحساب (ليس landscape)
     html = _render_html_document(
         "كشف حساب عميل", None, body, landscape_mode=False
     )
