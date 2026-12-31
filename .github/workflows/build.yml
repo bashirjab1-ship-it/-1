@@ -35,10 +35,10 @@ jobs:
           libfreetype6-dev libjpeg-dev \
           libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & Dependencies
+    - name: Install Buildozer & Dependencies (with compatible pip 24.2)
       run: |
-        pip install --upgrade pip wheel setuptools
-        pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
+        pip install "pip==24.2" wheel "setuptools<71.0.0"
+        pip install buildozer "Cython>=0.29,<3.2"
 
     - name: Redirect reportlab & skip broken reportlab patch
       run: |
@@ -64,7 +64,6 @@ jobs:
         urllib.request.urlretrieve = _curl_urlretrieve
         EOF
 
-        # تغليف أمر patch لتجاهل ترقيع reportlab المعطوب فقط
         sudo mv /usr/bin/patch /usr/bin/patch.real
         cat << 'EOF' | sudo tee /usr/bin/patch > /dev/null
         #!/bin/bash
