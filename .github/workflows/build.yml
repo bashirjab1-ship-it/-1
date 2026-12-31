@@ -40,16 +40,6 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Fix HTTP 403 User-Agent for p4a downloads
-      run: |
-        SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
-        cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
-        import urllib.request
-        opener = urllib.request.build_opener()
-        opener.addheaders = [('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')]
-        urllib.request.install_opener(opener)
-        EOF
-
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
         mkdir -p ~/.buildozer/android/platform
@@ -59,11 +49,24 @@ jobs:
         sudo ln -sfn /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager /usr/local/lib/android/sdk/tools/bin/avdmanager
         yes | /usr/local/lib/android/sdk/tools/bin/sdkmanager "build-tools;34.0.0" "platforms;android-34"
 
+    - name: Fix p4a broken URLs (reportlab & gnu mirrors)
+      run: |
+        mkdir -p .buildozer/android/platform
+        if [ ! -d ".buildozer/android/platform/python-for-android" ]; then
+          git clone --depth 1 https://github.com .buildozer/android/platform/python-for-android
+        fi
+        # استبدال رابط reportlab.com المحجوب برابط PyPI الرسمي
+        sed -i 's|https://reportlab.com{version}.tar.gz|https://pythonhosted.org{version}.tar.gz|g' \
+          .buildozer/android/platform/python-for-android/pythonforandroid/recipes/reportlab/__init__.py
+        # استبدال مرآة gnu.org المحجوبة أحياناً بمرآة Berkeley السريعة
+        find .buildozer/android/platform/python-for-android/pythonforandroid/recipes -name "__init__.py" -exec \
+          sed -i 's|https://gnu.org|https://berkeley.edu|g' {} +
+
     - name: Cache Buildozer Build
       uses: actions/cache@v4
       with:
         path: .buildozer
-        key: p4a-cache-api34-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+        key: p4a-cache-api34-v3-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Build APK
       run: |
