@@ -40,10 +40,15 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Pre-download reportlab & packages from PyPI
+    - name: Pre-download reportlab into p4a local & global packages
       run: |
         mkdir -p ~/.buildozer/android/packages/reportlab
-        pip download --no-deps --no-binary :all: reportlab==4.0.9 -d ~/.buildozer/android/packages/reportlab
+        mkdir -p .buildozer/android/platform/build-arm64-v8a/packages/reportlab
+        pip download --no-deps --no-binary :all: reportlab==4.0.9 -d /tmp/rl_pkg
+        cp /tmp/rl_pkg/reportlab-4.0.9.tar.gz ~/.buildozer/android/packages/reportlab/
+        cp /tmp/rl_pkg/reportlab-4.0.9.tar.gz .buildozer/android/platform/build-arm64-v8a/packages/reportlab/
+        # إنشاء ملف علامة التحميل حتى لا يحاول p4a إعادة تحميله
+        touch .buildozer/android/platform/build-arm64-v8a/packages/reportlab/.mark-reportlab-4.0.9.tar.gz
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
