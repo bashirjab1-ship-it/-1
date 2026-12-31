@@ -51,9 +51,9 @@ jobs:
             if filename:
                 os.makedirs(os.path.dirname(os.path.abspath(filename)), exist_ok=True)
                 if "reportlab.com" in url:
-                    print("[p4a-download] Redirecting reportlab to PyPI...", flush=True)
+                    print("[p4a-download] Redirecting reportlab 3.6.13 to PyPI...", flush=True)
                     os.makedirs("/tmp/rl_pypi", exist_ok=True)
-                    subprocess.run(["pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==4.0.9", "-d", "/tmp/rl_pypi"], check=True)
+                    subprocess.run(["pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==3.6.13", "-d", "/tmp/rl_pypi"], check=True)
                     tar_file = glob.glob("/tmp/rl_pypi/reportlab-*.tar.gz")[0]
                     shutil.copy(tar_file, filename)
                     return (filename, {})
