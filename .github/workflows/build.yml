@@ -28,7 +28,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y \
-          git zip unzip openjdk-17-jdk \
+          git zip unzip curl wget openjdk-17-jdk \
           autoconf libtool pkg-config \
           zlib1g-dev libncurses5-dev libncursesw5-dev \
           libtinfo5 cmake libffi-dev libssl-dev libltdl-dev \
@@ -40,15 +40,22 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Pre-download reportlab into p4a local & global packages
+    - name: Use curl for all p4a downloads (bypass HTTP 403)
       run: |
-        mkdir -p ~/.buildozer/android/packages/reportlab
-        mkdir -p .buildozer/android/platform/build-arm64-v8a/packages/reportlab
-        pip download --no-deps --no-binary :all: reportlab==4.0.9 -d /tmp/rl_pkg
-        cp /tmp/rl_pkg/reportlab-4.0.9.tar.gz ~/.buildozer/android/packages/reportlab/
-        cp /tmp/rl_pkg/reportlab-4.0.9.tar.gz .buildozer/android/platform/build-arm64-v8a/packages/reportlab/
-        # إنشاء ملف علامة التحميل حتى لا يحاول p4a إعادة تحميله
-        touch .buildozer/android/platform/build-arm64-v8a/packages/reportlab/.mark-reportlab-4.0.9.tar.gz
+        SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
+        cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
+        import urllib.request, subprocess, os
+        _orig_urlretrieve = urllib.request.urlretrieve
+        def _curl_urlretrieve(url, filename=None, reporthook=None, data=None):
+            print(f"[p4a-download] Fetching: {url}", flush=True)
+            if filename:
+                os.makedirs(os.path.dirname(os.path.abspath(filename)), exist_ok=True)
+                res = subprocess.run(["curl", "-fSL", "--retry", "3", "-A", "Mozilla/5.0", url, "-o", filename])
+                if res.returncode == 0 and os.path.exists(filename):
+                    return (filename, {})
+            return _orig_urlretrieve(url, filename, reporthook, data)
+        urllib.request.urlretrieve = _curl_urlretrieve
+        EOF
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
