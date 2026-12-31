@@ -35,10 +35,31 @@ jobs:
           libfreetype6-dev libjpeg-dev \
           libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & Dependencies
+    - name: Install Buildozer & p4a
       run: |
         pip install --upgrade pip wheel setuptools
-        pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
+        pip install buildozer python-for-android "Cython>=0.29,<3.2" "setuptools<71.0.0"
+
+    - name: Patch reportlab & gnu recipes locally
+      run: |
+        P4A_DIR=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
+        python -c "
+        import os
+        p4a = '$P4A_DIR'
+        rl = os.path.join(p4a, 'recipes', 'reportlab', '__init__.py')
+        if os.path.exists(rl):
+            txt = open(rl).read()
+            txt = txt.replace('https://reportlab.com', 'files.pythonhosted.org/packages/source/r/reportlab')
+            open(rl, 'w').write(txt)
+        for root, _, files in os.walk(os.path.join(p4a, 'recipes')):
+            for f in files:
+                if f == '__init__.py':
+                    fp = os.path.join(root, f)
+                    t = open(fp).read()
+                    if 'ftp.gnu.org/pub/gnu' in t:
+                        open(fp, 'w').write(t.replace('ftp.gnu.org/pub/gnu', 'ftpmirror.gnu.org'))
+        "
+        echo "p4a.source_dir = $P4A_DIR/.." >> buildozer.spec
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
@@ -48,25 +69,6 @@ jobs:
         sudo ln -sfn /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager /usr/local/lib/android/sdk/tools/bin/sdkmanager
         sudo ln -sfn /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager /usr/local/lib/android/sdk/tools/bin/avdmanager
         yes | /usr/local/lib/android/sdk/tools/bin/sdkmanager "build-tools;34.0.0" "platforms;android-34"
-
-    - name: Fix p4a broken URLs (reportlab & gnu mirrors)
-      run: |
-        mkdir -p .buildozer/android/platform
-        if [ ! -d ".buildozer/android/platform/python-for-android" ]; then
-          git clone --depth 1 https://github.com .buildozer/android/platform/python-for-android
-        fi
-        # استبدال رابط reportlab.com المحجوب برابط PyPI الرسمي
-        sed -i 's|https://reportlab.com{version}.tar.gz|https://pythonhosted.org{version}.tar.gz|g' \
-          .buildozer/android/platform/python-for-android/pythonforandroid/recipes/reportlab/__init__.py
-        # استبدال مرآة gnu.org المحجوبة أحياناً بمرآة Berkeley السريعة
-        find .buildozer/android/platform/python-for-android/pythonforandroid/recipes -name "__init__.py" -exec \
-          sed -i 's|https://gnu.org|https://berkeley.edu|g' {} +
-
-    - name: Cache Buildozer Build
-      uses: actions/cache@v4
-      with:
-        path: .buildozer
-        key: p4a-cache-api34-v3-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Build APK
       run: |
