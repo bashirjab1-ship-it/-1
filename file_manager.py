@@ -5,19 +5,35 @@
 ✅ كل محاولات فتح PDF تستخدم createChooser
    لعرض قائمة التطبيقات في كل مرة (دون حفظ افتراضي)
 """
+# -*- coding: utf-8 -*-
 import os
 
-# ============ مسار مجلد الفواتير ============
-INVOICES_FOLDER = "/storage/emulated/0/الفواتير"
+def _resolve_invoices_folder():
+    primary = "/storage/emulated/0/الفواتير"
+    try:
+        os.makedirs(primary, exist_ok=True)
+        return primary
+    except Exception:
+        try:
+            from android.storage import app_storage_path
+            fallback = os.path.join(app_storage_path(), "الفواتير")
+        except Exception:
+            fallback = os.path.join(os.path.dirname(os.path.abspath(__file__)), "الفواتير")
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
+
+INVOICES_FOLDER = _resolve_invoices_folder()
 
 
 def ensure_folder(path=None):
     """التأكد من وجود المجلد."""
+    global INVOICES_FOLDER
     if path is None:
+        INVOICES_FOLDER = _resolve_invoices_folder()
         path = INVOICES_FOLDER
     if not os.path.exists(path):
         try:
-            os.makedirs(path)
+            os.makedirs(path, exist_ok=True)
             return True
         except Exception as e:
             print("خطأ في إنشاء المجلد:", e)
@@ -29,6 +45,7 @@ def get_invoices_folder():
     """إرجاع مسار مجلد الفواتير."""
     ensure_folder()
     return INVOICES_FOLDER
+
 
 
 def open_folder(path=None):

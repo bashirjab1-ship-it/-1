@@ -1,23 +1,25 @@
 # -*- coding: utf-8 -*-
 """
-مولّد تقارير وفواتير - النبيل لخدمات الشحن والتخليص الجمركي
-يُخرج ملفات HTML مطابقة لهوية التصميم (كحلي + ذهبي) قابلة للحفظ والطباعة كـ PDF على أندرويد
-مع دعم تلقائي لـ reportlab إن وُجد (اختياري) + قراءة الإعدادات من قاعدة البيانات.
+مولّد ملفات PDF للتقارير - النبيل لخدمات الشحن والتخليص الجمركي
+يستخدم مكتبة reportlab مع دعم كامل للعربية
+تصميم احترافي مدمج (Compact Professional) - هوية كحلي + ذهبي
+يدعم عرض الرصيد الافتتاحي في كشوف الحساب.
 """
 import os
 from datetime import datetime
-from html import escape
 
-from kivy.app import App
+import arabic_reshaper
+from bidi.algorithm import get_display
 
-try:
-    from reportlab.pdfgen import canvas  # noqa: F401
-    HAS_REPORTLAB = True
-except Exception:
-    HAS_REPORTLAB = False
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.lib.colors import HexColor
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.lib.pagesizes import A4, landscape
 
-
-# ============ بيانات الشركة (قيم افتراضية احتياطية) ============
+# ============ بيانات الشركة ============
 COMPANY_NAME_AR = "النبيل لخدمات الشحن والتخليص الجمركي"
 COMPANY_NAME_AR_SHORT = "النبيل للشحن والتخليص"
 COMPANY_NAME_AR_LINE1 = "النبيل لخدمات الشحن"
@@ -27,1127 +29,1763 @@ COMPANY_NAME_EN_SUB = "Shipping & Customs Clearance"
 COMPANY_PHONE = "هاتف: 777400606  |  730200033"
 COMPANY_PHONE_SHORT = "777400606 | 730200033"
 
+# ============ مسار الخط ============
+from kivy.resources import resource_find
 
-# ============ مجلد حفظ الملفات ============
-INVOICES_FOLDER = "/storage/emulated/0/الفواتير"
+def _get_pdf_font(bold=False):
+    target = 'fonts/Amiri-Bold.ttf' if bold else 'fonts/Amiri-Regular.ttf'
+    p = resource_find(target)
+    if p and os.path.exists(p):
+        return p
+    base = os.path.dirname(os.path.abspath(__file__))
+    local_p = os.path.join(base, target)
+    if os.path.exists(local_p):
+        return local_p
+    for sys_font in (
+        '/system/fonts/NotoNaskhArabic-Bold.ttf' if bold else '/system/fonts/NotoNaskhArabic-Regular.ttf',
+        '/system/fonts/NotoNaskhArabic-Regular.ttf',
+        '/system/fonts/DroidNaskh-Regular.ttf',
+    ):
+        if os.path.exists(sys_font):
+            return sys_font
+    return None
 
+FONT_PATH = _get_pdf_font(bold=False)
+FONT_BOLD_PATH = _get_pdf_font(bold=True) or FONT_PATH
 
-def _get_pdf_folder():
-    folder = INVOICES_FOLDER
+# مجلد حفظ PDF (متوافق مع أندرويد 14)
+try:
+    PDF_FOLDER = "/storage/emulated/0/الفواتير"
+    os.makedirs(PDF_FOLDER, exist_ok=True)
+except Exception:
     try:
-        os.makedirs(folder, exist_ok=True)
-    except Exception:
+        from android.storage import app_storage_path
+        PDF_FOLDER = os.path.join(app_storage_path(), "الفواتير")
+    except ImportError:
+        PDF_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "الفواتير")
+    os.makedirs(PDF_FOLDER, exist_ok=True)
+
+
+
+# ============ تسجيل الخط العربي ============
+def register_font():
+    try:
+        pdfmetrics.registerFont(TTFont('Amiri', FONT_PATH))
         try:
-            app = App.get_running_app()
-            folder = os.path.join(app.user_data_dir, "PDFs") if app else "PDFs"
-            os.makedirs(folder, exist_ok=True)
-        except Exception:
-            folder = "PDFs"
-            os.makedirs(folder, exist_ok=True)
-    return folder
-
-
-PDF_FOLDER = _get_pdf_folder()
-
-
-# ============ قراءة إعدادات الشركة من قاعدة البيانات ============
-def _get_company_settings():
-    try:
-        import database as db
-        s = db.get_all_settings()
-        return {
-            'name_ar': s.get('company_name_ar') or COMPANY_NAME_AR,
-            'name_ar_short': s.get('company_name_ar_short') or COMPANY_NAME_AR_SHORT,
-            'name_ar_line1': s.get('company_name_ar_line1') or COMPANY_NAME_AR_LINE1,
-            'name_ar_line2': s.get('company_name_ar_line2') or COMPANY_NAME_AR_LINE2,
-            'name_en': s.get('company_name_en') or COMPANY_NAME_EN,
-            'name_en_sub': s.get('company_name_en_sub') or COMPANY_NAME_EN_SUB,
-            'phone': s.get('company_phone') or COMPANY_PHONE,
-            'phone_short': s.get('company_phone_short') or COMPANY_PHONE_SHORT,
-            'phone1': s.get('company_phone_1') or '',     # 🆕
-            'phone2': s.get('company_phone_2') or '',     # 🆕
-            'logo_path': s.get('company_logo_path') or '',
-        }
+            pdfmetrics.registerFont(TTFont('Amiri-Bold', FONT_BOLD_PATH))
+        except:
+            pass
+        return True
     except Exception as e:
-        print("❌ _get_company_settings فشلت:", e)
-        return {
-            'name_ar': COMPANY_NAME_AR,
-            'name_ar_short': COMPANY_NAME_AR_SHORT,
-            'name_ar_line1': COMPANY_NAME_AR_LINE1,
-            'name_ar_line2': COMPANY_NAME_AR_LINE2,
-            'name_en': COMPANY_NAME_EN,
-            'name_en_sub': COMPANY_NAME_EN_SUB,
-            'phone': COMPANY_PHONE,
-            'phone_short': COMPANY_PHONE_SHORT,
-            'phone1': '',
-            'phone2': '',
-            'logo_path': '',
-        }
+        print("خطأ في تسجيل الخط:", e)
+        return False
+
+
+# ============ دالة التعريب ============
+def ar_pdf(text):
+    if not text:
+        return ""
+    try:
+        return get_display(arabic_reshaper.reshape(str(text)))
+    except:
+        return str(text)
+
+
+# ============ الألوان (هوية كحلي + ذهبي) ============
+COLOR_BG = HexColor('#F8FAFC')
+COLOR_CARD = HexColor('#EEF2F7')
+COLOR_BORDER = HexColor('#B8C4D4')
+COLOR_HEADER = HexColor('#0F2C4C')
+COLOR_TEXT_DARK = HexColor('#0F2C4C')
+COLOR_TEXT_GRAY = HexColor('#5A6B7D')
+COLOR_TEXT_LIGHT = HexColor('#FFFFFF')
+COLOR_GOLD = HexColor('#C9A227')
+COLOR_GOLD_LIGHT = HexColor('#E8D9A8')
+COLOR_RED = HexColor('#C0392B')
+COLOR_GREEN = HexColor('#1E8449')
+COLOR_LINE = HexColor('#D6DEE8')
 
 
 # ============ دوال مساعدة ============
-def _safe_opening(opening):
-    """تحويل آمن لقيمة الرصيد الافتتاحي إلى float"""
-    try:
-        return float(opening) if opening is not None else 0.0
-    except (TypeError, ValueError):
-        return 0.0
+def draw_text_right(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
+    c.setFont(font, size)
+    c.setFillColor(color)
+    c.drawRightString(x, y, ar_pdf(text))
 
 
-def _fmt_num(v, default="—"):
-    """تنسيق رقم بفواصل آلاف"""
-    if v is None or v == "":
-        return default
-    try:
-        return "{:,.2f}".format(float(v))
-    except (TypeError, ValueError):
-        return escape(str(v))
+def draw_text_left(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
+    c.setFont(font, size)
+    c.setFillColor(color)
+    c.drawString(x, y, ar_pdf(text))
 
 
-def _esc(v, default="—"):
-    """تهريب نص للـ HTML مع افتراضي"""
-    if v is None or v == "":
-        return default
-    return escape(str(v))
+def draw_text_center(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
+    c.setFont(font, size)
+    c.setFillColor(color)
+    c.drawCentredString(x, y, ar_pdf(text))
 
 
-def _build_filepath(prefix, client_name=None, filename=None, ext=".html"):
-    folder = _get_pdf_folder()
-    if filename is None:
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        if client_name:
-            safe_name = str(client_name).replace(" ", "_")
-            base = "{}_{}_{}".format(prefix, safe_name, timestamp)
-        else:
-            base = "{}_{}".format(prefix, timestamp)
-    else:
-        base = os.path.splitext(str(filename))[0]
-    base = base.replace("/", "_").replace("\\", "_")
-    return os.path.join(folder, base + ext)
+def draw_rect(c, x, y, width, height, fill_color=None, border_color=None, border_width=1):
+    if fill_color:
+        c.setFillColor(fill_color)
+        c.rect(x, y, width, height, fill=1, stroke=0)
+    if border_color:
+        c.setStrokeColor(border_color)
+        c.setLineWidth(border_width)
+        c.rect(x, y, width, height, fill=0, stroke=1)
 
 
-# ============ قالب HTML العام ============
-def _render_html_document(title, subtitle, body_html, landscape_mode=False):
-    now_str = datetime.now().strftime("%Y-%m-%d  %H:%M")
-    page_size = "A4 landscape" if landscape_mode else "A4 portrait"
-    landscape_cls = " landscape" if landscape_mode else ""
-
-    # ✅ قراءة الإعدادات من قاعدة البيانات
-    cs = _get_company_settings()
-
-    # ✅ استخراج رقمي الهاتف منفصلين من الحقل الكامل
-    # الحقل الكامل مثلاً: "هاتف: 777400606  |  730200033"
-    # نستخرج الأرقام فقط
-    import re as _re
-    raw_phone = cs.get('phone', '') or ''
-    phones = _re.findall(r'\d{6,}', raw_phone)
-    # ✅ استخدام الحقول المنفصلة للهاتف
-    phone1 = (cs.get('phone1') or '').strip()
-    phone2 = (cs.get('phone2') or '').strip()
-    
-    # احتياطي: إذا فارغة، حاول الـ regex من company_phone
-    if not phone1 and not phone2:
-        import re as _re
-        raw_phone = cs.get('phone', '') or ''
-        candidates = _re.findall(r'\d[\d\s\-]*\d', raw_phone)
-        clean_nums = [_re.sub(r'\D', '', c) for c in candidates]
-        clean_nums = [n for n in clean_nums if len(n) >= 4]
-        phone1 = clean_nums[0] if len(clean_nums) > 0 else ''
-        phone2 = clean_nums[1] if len(clean_nums) > 1 else ''
-    
-    print(f"📞 phone1={phone1!r}, phone2={phone2!r}")
-    # ✅ الشعار: صورة مخصصة إن وُجدت، وإلا الدائرة الذهبية بحرف "ن"
-    logo_path = cs.get('logo_path', '').strip()
-    if logo_path and os.path.exists(logo_path):
-        logo_url = "file://" + logo_path.replace("\\", "/")
-        logo_html = (
-            "<div class='logo' style='background:#FFFFFF; padding:0; "
-            "overflow:hidden'>"
-            "<img src='{url}' style='width:100%; height:100%; "
-            "object-fit:cover; border-radius:50%' />"
-            "</div>"
-        ).format(url=escape(logo_url))
-    else:
-        logo_html = "<div class='logo'>ن</div>"
-
-    return """<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{title}</title>
-<style>
-  @page {{ size: {page_size}; margin: 9.88mm; }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0; padding: 0;
-    background: #F8FAFC;
-    color: #0F2C4C;
-    font-family: "Tahoma", "Arial", "Segoe UI", sans-serif;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }}
-  .toolbar {{
-    position: sticky; top: 0; z-index: 10;
-    display: flex; gap: 10px; justify-content: center;
-    padding: 8px;
-    background: #EEF2F7;
-    border-bottom: 2px solid #C9A227;
-  }}
-  .btn {{
-    background: #0F2C4C; color: #FFFFFF;
-    border: 1px solid #C9A227;
-    padding: 7px 18px; border-radius: 6px;
-    font-size: 10pt; cursor: pointer; font-family: inherit;
-  }}
-  .btn:hover {{ background: #1a3f66; }}
-
-  .sheet {{
-    width: 210mm;
-    min-height: 297mm;
-    margin: 12px auto;
-    background: #FFFFFF;
-    border: 1px solid #B8C4D4;
-    box-shadow: 0 4px 16px rgba(15, 44, 76, 0.08);
-    position: relative;
-  }}
-  .sheet.landscape {{
-    width: 297mm;
-    min-height: 210mm;
-  }}
-
-  /* ===== رأس الصفحة ===== */
-  .header {{
-    background: #0F2C4C;
-    color: #FFFFFF;
-    height: 32mm;
-    padding: 0 16px;
-    border-bottom: 3px solid #C9A227;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 12px;
-  }}
-  .header-right {{ text-align: right; line-height: 1.5; }}
-  .header-right .ar1 {{ font-size: 12.75pt; font-weight: bold; color: #FFFFFF; }}
-  .header-right .ar-phone {{ font-size: 8.25pt; color: #E8D9A8; }}
-  .logo {{
-    width: 46px; height: 46px; border-radius: 50%;
-    background: #C9A227; color: #FFFFFF;
-    border: 1.5px solid #E8D9A8;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 16pt; font-weight: bold;
-  }}
-  .header-left {{ text-align: left; line-height: 1.5; }}
-  .header-left .en1 {{ font-size: 11.25pt; font-weight: bold; color: #C9A227; }}
-  .header-left .en-phone {{ font-size: 8.25pt; color: #E8D9A8; }}
-
-  .title-bar {{
-    background: #EEF2F7; color: #0F2C4C;
-    height: 11.3mm;
-    display: flex; align-items: center; justify-content: center;
-    text-align: center;
-    font-size: 13.5pt; font-weight: bold;
-    border-top: 1px solid #C9A227;
-    border-bottom: 1px solid #C9A227;
-  }}
-
-  .content {{ padding: 2.1mm 9.88mm 9.88mm; }}
-
-  .info-card {{
-    background: #EEF2F7;
-    border: 1.2px solid #C9A227;
-    border-right: 4px solid #C9A227;
-    height: 25.4mm;
-    padding: 2mm 14px;
-    margin-top: 2.1mm;
-    display: flex; flex-direction: column; justify-content: center;
-  }}
-  .info-top {{
-    display: flex; justify-content: space-between;
-    align-items: center;
-    border-bottom: 0.6px solid #B8C4D4;
-    padding-bottom: 4px; margin-bottom: 4px;
-    gap: 10px;
-  }}
-  .info-top .lbl {{ font-size: 7.5pt; color: #5A6B7D; display: block; }}
-  .info-top .val-client {{ font-size: 12.75pt; font-weight: bold; }}
-  .info-top .val-inv {{ font-size: 11.25pt; font-weight: bold; }}
-  .info-grid {{
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px; text-align: center;
-  }}
-  .info-grid small {{
-    display: block; color: #5A6B7D;
-    font-size: 7.5pt;
-  }}
-  .info-grid span {{ font-size: 9.75pt; font-weight: bold; }}
-
-  table {{
-    width: 100%; border-collapse: collapse;
-    margin-top: 1.4mm;
-    font-size: 9pt;
-  }}
-  th {{
-    background: #0F2C4C; color: #FFFFFF;
-    height: 9.17mm;
-    padding: 0 5px;
-    border: 0.5px solid #C9A227;
-    font-weight: bold;
-  }}
-  td {{
-    height: 9.17mm;
-    padding: 0 5px;
-    border: 0.4px solid #D6DEE8;
-    text-align: center; vertical-align: middle;
-  }}
-  tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
-  tbody tr:nth-child(odd) td {{ background: #F8FAFC; }}
-
-  .drivers-table {{
-    width: 100%; border-collapse: collapse;
-    margin-top: 1.4mm; font-size: 9pt;
-    border-top: 2px solid #0F2C4C;
-  }}
-  .drivers-table thead th {{
-    background: #C9A227 !important;
-    color: #0F2C4C !important;
-    font-weight: bold; text-align: center;
-    height: 9.17mm; padding: 0 5px;
-    border: 0.8px solid #0F2C4C !important;
-  }}
-  .drivers-table td {{
-    text-align: center; height: 9.17mm;
-    padding: 0 5px;
-    border: 0.4px solid #B8C4D4 !important;
-    background: #F8FAFC;
-  }}
-  .drivers-table tbody tr:nth-child(even) td {{ background: #EEF2F7; }}
-
-  tr.opening td {{
-    background: #E8D9A8 !important;
-    color: #C9A227 !important;
-    font-weight: bold;
-    border-top: 0.8px solid #C9A227;
-  }}
-
-  .total-box {{
-    margin-top: 3.5mm;
-    background: #0F2C4C; color: #FFFFFF;
-    border: 1.2px solid #C9A227;
-    border-top: 3px solid #C9A227;
-    height: 14.8mm; padding: 0 18px;
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 11.25pt; gap: 10px;
-  }}
-  .total-box .lbl {{ color: #E8D9A8; }}
-  .total-box .mid {{ color: #E8D9A8; font-size: 8.25pt; }}
-  .total-box .total-amt {{ color: #FFFFFF; font-size: 16.5pt; font-weight: bold; }}
-
-  .notes-wrapper {{
-    display: grid;
-    grid-template-columns: 24mm 1fr;
-    margin-top: 2.8mm;
-    min-height: 9.9mm;
-    border: 0.6px solid #C9A227;
-  }}
-  .notes-label {{
-    background: #C9A227; color: #0F2C4C;
-    font-weight: bold; font-size: 9.75pt;
-    display: flex; align-items: center; justify-content: center;
-    padding: 0 4px;
-  }}
-  .notes-content {{
-    background: #FFF9E6; padding: 4px 14px;
-    font-size: 9pt; color: #0F2C4C;
-    text-align: right; line-height: 1.6;
-    display: flex; align-items: center;
-  }}
-
-  .summary-grid {{
-    display: grid; grid-template-columns: repeat(3, 1fr);
-    margin-top: 3.5mm;
-    min-height: 20.5mm;
-    background: #EEF2F7;
-    border: 1.2px solid #C9A227;
-    border-right: 3px solid #C9A227;
-  }}
-  .summary-card {{
-    padding: 2mm 8px; text-align: center;
-    border-left: 0.5px solid #B8C4D4;
-    display: flex; flex-direction: column; justify-content: center;
-  }}
-  .summary-card:last-child {{ border-left: none; }}
-  .summary-card small {{
-    display: block; color: #5A6B7D;
-    font-size: 8.25pt; margin-bottom: 4px;
-  }}
-  .summary-card strong {{ font-size: 11.25pt; }}
-
-  .red {{ color: #C0392B !important; }}
-  .green {{ color: #1E8449 !important; }}
-  .gold {{ color: #C9A227 !important; }}
-  .dark {{ color: #0F2C4C !important; }}
-
-  .sig-grid {{
-    display: flex; justify-content: space-around;
-    margin-top: 26mm; text-align: center; gap: 20px;
-  }}
-  .sig-line {{
-    width: 50mm;
-    border-top: 1px solid #B8C4D4;
-    padding-top: 2mm;
-    color: #0F2C4C; font-size: 9pt;
-  }}
-
-  .footer {{
-    border-top: 1px solid #C9A227;
-    height: 14mm;
-    padding: 0 16px;
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 7.5pt; color: #5A6B7D;
-    background: #F8FAFC; gap: 10px;
-  }}
-
-  .cols-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }}
-  .col-panel table {{ font-size: 7.5pt; margin-top: 1mm; }}
-  .col-panel th {{ height: 8mm; padding: 0 3px; font-size: 8.25pt; }}
-  .col-panel td {{ height: 8mm; padding: 0 3px; font-size: 7.5pt; }}
-  .scroll-x {{ overflow-x: auto; }}
-
-  @media print {{
-    .toolbar {{ display: none; }}
-    .sheet {{ margin: 0; box-shadow: none; border: none;
-              width: auto; min-height: auto; }}
-    body {{ background: #FFFFFF; }}
-    .scroll-x {{ overflow: visible; }}
-  }}
-</style>
-</head>
-<body>
-  <div class="toolbar">
-    <button class="btn" onclick="window.print()">🖨 طباعة / حفظ PDF</button>
-  </div>
-  <div class="sheet{landscape_cls}">
-    <div class="header">
-      <div class="header-right">
-        <div class="ar1">{COMPANY_NAME_AR_LINE1}</div>
-        <div class="ar-phone">{AR_PHONE_1}</div>
-        <div class="ar-phone">{AR_PHONE_2}</div>
-      </div>
-      {logo_html}
-      <div class="header-left">
-        <div class="en1">{COMPANY_NAME_EN}</div>
-        <div class="en-phone">{EN_PHONE_1}</div>
-        <div class="en-phone">{EN_PHONE_2}</div>
-      </div>
-    </div>
-    <div class="title-bar">{title}</div>
-    <div class="content">
-      {body_html}
-    </div>
-    <div class="footer">
-      <span>{FOOTER_PHONES}</span>
-      <span>{COMPANY_NAME_AR}</span>
-      <span>تاريخ الطباعة: {now_str}</span>
-    </div>
-  </div>
-</body>
-</html>""".format(
-        title=_esc(title, ""),
-        page_size=page_size,
-        landscape_cls=landscape_cls,
-        COMPANY_NAME_AR=cs['name_ar'],
-        COMPANY_NAME_AR_LINE1=cs['name_ar_line1'],
-        COMPANY_NAME_AR_LINE2=cs['name_ar_line2'],
-        COMPANY_NAME_EN=cs['name_en'],
-        COMPANY_NAME_EN_SUB=cs['name_en_sub'],
-        AR_PHONE_1=("هاتف: " + phone1) if phone1 else "",
-        AR_PHONE_2=phone2,
-        EN_PHONE_1=("Phone: " + phone1) if phone1 else "",
-        EN_PHONE_2=phone2,
-        FOOTER_PHONES=(
-            "رقم الهاتف: {}  |  {}".format(phone1, phone2)
-            if phone1 and phone2 else
-            ("رقم الهاتف: " + phone1 if phone1 else "")
-        ),
-        logo_html=logo_html,
-        body_html=body_html,
-        now_str=now_str,
-    )
+def draw_line(c, x1, y1, x2, y2, color=COLOR_LINE, width=1):
+    c.setStrokeColor(color)
+    c.setLineWidth(width)
+    c.line(x1, y1, x2, y2)
 
 
-def _save_html(filepath, html):
-    with open(filepath, "w", encoding="utf-8") as f:
-        f.write(html)
-    return filepath
+# ============ شعار الشركة ============
+def draw_logo(c, cx, cy, size=22):
+    c.setFillColor(COLOR_GOLD)
+    c.setStrokeColor(COLOR_HEADER)
+    c.setLineWidth(1.5)
+    c.circle(cx, cy, size, fill=1, stroke=1)
+    c.setFillColor(COLOR_TEXT_LIGHT)
+    c.setFont('Amiri', 22)
+    c.drawCentredString(cx, cy - 8, ar_pdf("ن"))
+
+
+# ============ رأس الصفحة الكامل ============
+def draw_header(c, width, height, title):
+    header_height = 78
+
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 3, width, 3,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 40, size=22)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 38, height - 32,
+                    size=17, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 38, height - 52,
+                    size=12, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 38, height - 32,
+                   size=15, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 38, height - 52,
+                   size=11, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 3
+    title_height = 32
+
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+
+    draw_text_center(c, title, width / 2, title_y - title_height + 10,
+                     size=18, color=COLOR_HEADER)
+
+    return title_y - title_height - 12
+
+
+# ============ تذييل الصفحة ============
+def draw_footer(c, width, print_datetime=None):
+    if print_datetime is None:
+        print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
+
+    draw_line(c, 40, 44, width - 40, 44, color=COLOR_GOLD, width=1)
+
+    draw_text_center(c, COMPANY_NAME_AR,
+                     width / 2, 30, size=11, color=COLOR_TEXT_GRAY)
+
+    draw_text_center(c, COMPANY_PHONE,
+                     width / 2, 16, size=10, color=COLOR_TEXT_GRAY)
+
+    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
+                   40, 16, size=9, color=COLOR_TEXT_GRAY)
+
+
+# ========================================================
+#   دوال مساعدة للفاتورة
+# ========================================================
+def draw_unified_info_card(c, x, y_top, width, invoice_data, client_name):
+    card_height = 72
+    card_y = y_top - card_height
+
+    draw_rect(c, x, card_y, width, card_height,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
+    draw_rect(c, x + width - 4, card_y, 4, card_height, fill_color=COLOR_GOLD)
+
+    line1_y = card_y + card_height - 22
+    right_x = x + width - 16
+    draw_text_right(c, "العميل", right_x, line1_y + 8,
+                    size=10, color=COLOR_TEXT_GRAY)
+    draw_text_right(c, client_name or '—', right_x, line1_y - 12,
+                    size=17, color=COLOR_TEXT_DARK)
+
+    sep_x = x + width * 0.50
+    draw_line(c, sep_x, line1_y - 16, sep_x, line1_y + 14,
+              color=COLOR_BORDER, width=0.5)
+
+    left_x = x + 16
+    inv_no = str(invoice_data.get('invoice_no', '') or '—')
+    draw_text_left(c, "رقم الفاتورة", left_x, line1_y + 8,
+                   size=10, color=COLOR_TEXT_GRAY)
+    draw_text_left(c, inv_no, left_x, line1_y - 12,
+                   size=15, color=COLOR_TEXT_DARK)
+
+    mid_sep_y = card_y + 30
+    draw_line(c, x + 12, mid_sep_y, x + width - 16, mid_sep_y,
+              color=COLOR_BORDER, width=0.4)
+
+    line2_label_y = card_y + 16
+    line2_value_y = card_y + 4
+    col_w = (width - 28) / 4.0
+
+    fields = [
+        ("التاريخ", str(invoice_data.get('date', '') or '—')),
+        ("رقم البيان", str(invoice_data.get('statement_no', '') or '—')),
+        ("المركز", str(invoice_data.get('center_name', '') or '—')),
+        ("عدد القواطر", str(invoice_data.get('qawakir_count', '') or '—')),
+    ]
+
+    for i, (label, value) in enumerate(fields):
+        center_x = x + width - 16 - (col_w * (i + 0.5))
+        draw_text_center(c, label, center_x, line2_label_y,
+                         size=10, color=COLOR_TEXT_GRAY)
+        draw_text_center(c, value, center_x, line2_value_y,
+                         size=13, color=COLOR_TEXT_DARK)
+
+        if i < len(fields) - 1:
+            sep_x = x + width - 16 - (col_w * (i + 1))
+            draw_line(c, sep_x, card_y + 4, sep_x, card_y + 26,
+                      color=COLOR_BORDER, width=0.3)
+
+    return card_y - 8
+
+
+def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
+    header_y = y_top - height
+    draw_rect(c, x, header_y, width, height, fill_color=COLOR_HEADER)
+    draw_rect(c, x, header_y - 2.5, width, 2.5, fill_color=COLOR_GOLD)
+
+    x_right = x + width
+    positions = []
+    for w in widths:
+        positions.append(x_right - w / 2)
+        x_right -= w
+
+    for i, h in enumerate(headers):
+        draw_text_center(c, h, positions[i], header_y + 8,
+                         size=12, color=COLOR_TEXT_LIGHT)
+
+    return header_y, positions
 
 
 # ========================================================
 #   1. الفاتورة
 # ========================================================
 def generate_invoice_pdf(invoice_data, client_name, filename=None):
-    filepath = _build_filepath("فاتورة", client_name, filename, ".html")
-    data = invoice_data or {}
-    items = data.get("items") or []
-    drivers = data.get("drivers") or []
-    total = data.get("amount", 0) or 0
-    notes = str(data.get("notes") or "").strip()
+    register_font()
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
-    rows_html = []
-    if not items:
-        rows_html.append(
-            "<tr><td colspan='4' class='dark'>لا توجد عناصر</td></tr>"
-        )
-    for idx, item in enumerate(items, start=1):
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = (client_name or "عميل").replace(' ', '_')
+        filename = "فاتورة_{}_{}.pdf".format(safe_name, timestamp)
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
+
+    c = canvas.Canvas(filepath, pagesize=A4)
+    width, height = A4
+
+    margin = 28
+    table_x = margin
+    table_width = width - margin * 2
+    row_h = 26
+    header_h = 26
+
+    current_y = draw_header(c, width, height, "فـاتــورة")
+    current_y -= 6
+
+    current_y = draw_unified_info_card(
+        c, table_x, current_y, table_width, invoice_data, client_name)
+
+    notes_text = invoice_data.get('notes', '')
+    if notes_text:
+        notes = str(notes_text).strip()
+        if notes:
+            current_y -= 4
+            max_chars = 100
+            notes_lines = [notes[i:i+max_chars]
+                           for i in range(0, len(notes), max_chars)]
+
+            line_h = 15
+            notes_h = max(28, len(notes_lines) * line_h + 12)
+
+            if current_y - notes_h < 200:
+                draw_footer(c, width, print_datetime)
+                c.showPage()
+                current_y = draw_header(c, width, height, "فـاتــورة (تكملة)")
+                current_y -= 12
+
+            notes_y = current_y - notes_h
+            title_w = 68
+            body_w = table_width - title_w - 2
+
+            draw_rect(c, table_x + body_w + 2, notes_y,
+                      title_w, notes_h,
+                      fill_color=COLOR_GOLD, border_color=COLOR_GOLD,
+                      border_width=0.6)
+            draw_text_center(c, "ملاحظات",
+                             table_x + body_w + 2 + title_w / 2,
+                             notes_y + notes_h / 2 - 5,
+                             size=12, color=COLOR_HEADER)
+
+            draw_rect(c, table_x, notes_y, body_w, notes_h,
+                      fill_color='#FFF9E6',
+                      border_color=COLOR_GOLD, border_width=0.6)
+
+            for i, line in enumerate(notes_lines):
+                ly = notes_y + notes_h - 15 - (i * line_h)
+                draw_text_right(c, line, table_x + body_w - 12,
+                                ly, size=11, color=COLOR_TEXT_DARK)
+
+            current_y = notes_y - 6
+
+    items = invoice_data.get('items', []) or []
+    drivers = invoice_data.get('drivers', []) or []
+
+    col_ratios = [0.07, 0.48, 0.29, 0.16]
+    col_widths = [table_width * r for r in col_ratios]
+    headers = ["م", "البيان / الوصف", "التفاصيل", "المبلغ"]
+
+    current_y -= 4
+
+    if current_y - header_h < 200:
+        draw_footer(c, width, print_datetime)
+        c.showPage()
+        current_y = draw_header(c, width, height, "فـاتــورة (تكملة)")
+        current_y -= 12
+
+    header_y, col_centers = draw_compact_table_header(
+        c, table_x, current_y, table_width, headers, col_widths, header_h)
+    current_y = header_y
+    table_top = header_y + header_h
+
+    item_index = 0
+    row_index = 0
+
+    for idx, item in enumerate(items):
         if isinstance(item, dict):
-            desc = item.get("desc") or item.get("description") or ""
-            amt = item.get("amount", 0) or 0
+            desc = item.get('desc', '') or item.get('description', '')
+            amount = item.get('amount', 0) or 0
         elif isinstance(item, (tuple, list)):
-            desc = item[0] if len(item) > 0 else ""
-            amt = item[1] if len(item) > 1 else 0
+            desc = item[0] if len(item) > 0 else ''
+            amount = item[1] if len(item) > 1 else 0
         else:
-            desc, amt = str(item), ""
-        rows_html.append(
-            "<tr>"
-            "<td style='width:7%'>{}</td>"
-            "<td style='text-align:center; width:48%'>{}</td>"
-            "<td style='width:29%'></td>"
-            "<td class='dark' style='font-weight:bold; width:16%'>{}</td>"
-            "</tr>".format(idx, _esc(desc), _fmt_num(amt, ""))
-        )
+            desc, amount = str(item), ''
 
-    drivers_html = ""
+        if current_y - row_h < 200:
+            c.setStrokeColor(COLOR_BORDER)
+            c.setLineWidth(0.8)
+            c.rect(table_x, current_y, table_width,
+                   table_top - current_y, fill=0, stroke=1)
+
+            draw_footer(c, width, print_datetime)
+            c.showPage()
+            current_y = draw_header(c, width, height, "فـاتــورة (تكملة)")
+            current_y -= 12
+            header_y, col_centers = draw_compact_table_header(
+                c, table_x, current_y, table_width, headers, col_widths,
+                header_h)
+            current_y = header_y
+            table_top = header_y + header_h
+
+        current_y -= row_h
+        row_y = current_y
+
+        bg = COLOR_BG if row_index % 2 == 0 else COLOR_CARD
+        draw_rect(c, table_x, row_y, table_width, row_h, fill_color=bg)
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_LINE, width=0.3)
+
+        item_index += 1
+        row_index += 1
+
+        try:
+            amount_str = "{:,.2f}".format(float(amount))
+        except (ValueError, TypeError):
+            amount_str = str(amount)
+
+        row_data = [str(item_index), str(desc), "", amount_str]
+        for i, val in enumerate(row_data):
+            color = COLOR_HEADER if i == 3 else COLOR_TEXT_DARK
+            draw_text_center(c, val, col_centers[i], row_y + 8,
+                             size=12, color=color)
+
     if drivers:
-        d_rows = []
-        for drv in drivers:
+        if current_y - row_h < 200:
+            c.setStrokeColor(COLOR_BORDER)
+            c.setLineWidth(0.8)
+            c.rect(table_x, current_y, table_width,
+                   table_top - current_y, fill=0, stroke=1)
+            draw_footer(c, width, print_datetime)
+            c.showPage()
+            current_y = draw_header(c, width, height,
+                                    "فـاتــورة (تكملة السائقين)")
+            current_y -= 12
+            header_y, col_centers = draw_compact_table_header(
+                c, table_x, current_y, table_width, headers, col_widths,
+                header_h)
+            current_y = header_y
+            table_top = header_y + header_h
+
+        current_y -= row_h
+        sep_y = current_y
+
+        draw_rect(c, table_x, sep_y, table_width, row_h,
+                  fill_color=COLOR_GOLD)
+        draw_text_center(c, "السائقون والقواطر",
+                         table_x + table_width / 2, sep_y + 7,
+                         size=12, color=COLOR_HEADER)
+
+        for idx_d, drv in enumerate(drivers):
+            if current_y - row_h < 200:
+                c.setStrokeColor(COLOR_BORDER)
+                c.setLineWidth(0.8)
+                c.rect(table_x, current_y, table_width,
+                       table_top - current_y, fill=0, stroke=1)
+                draw_footer(c, width, print_datetime)
+                c.showPage()
+                current_y = draw_header(c, width, height,
+                                        "فـاتــورة (تكملة السائقين)")
+                current_y -= 12
+                header_y, col_centers = draw_compact_table_header(
+                    c, table_x, current_y, table_width, headers, col_widths,
+                    header_h)
+                current_y = header_y
+                table_top = header_y + header_h
+
+            current_y -= row_h
+            row_y = current_y
+
+            bg = COLOR_BG if idx_d % 2 == 0 else COLOR_CARD
+            draw_rect(c, table_x, row_y, table_width, row_h, fill_color=bg)
+            draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                      color=COLOR_LINE, width=0.3)
+
             if isinstance(drv, dict):
-                d_goods = drv.get("goods") or "—"
-                d_name = drv.get("driver") or "—"
-                d_plate = drv.get("plate") or "—"
+                d_name = drv.get('driver', '') or '—'
+                d_plate = drv.get('plate', '') or '—'
+                d_goods = drv.get('goods', '') or '—'
             else:
-                d_name = drv[0] if len(drv) > 0 else "—"
-                d_plate = drv[1] if len(drv) > 1 else "—"
-                d_goods = drv[2] if len(drv) > 2 else "—"
-            d_rows.append(
-                "<tr>"
-                "<td style='width:52%'>{}</td>"
-                "<td style='width:30%'>{}</td>"
-                "<td style='width:18%'>{}</td>"
-                "</tr>".format(
-                    _esc(d_goods), _esc(d_name), _esc(d_plate)
-                )
-            )
-        drivers_html = """
-        <table class="drivers-table">
-          <thead>
-            <tr>
-              <th>نوع البضاعة</th>
-              <th>اسم السائق</th>
-              <th>رقم اللوحة</th>
-            </tr>
-          </thead>
-          <tbody>{}</tbody>
-        </table>
-        """.format("".join(d_rows))
+                d_name = drv[0] if len(drv) > 0 else '—'
+                d_plate = drv[1] if len(drv) > 1 else '—'
+                d_goods = drv[2] if len(drv) > 2 else '—'
 
-    notes_html = ""
-    if notes:
-        max_chars = 100
-        notes_lines = [notes[i:i + max_chars]
-                       for i in range(0, len(notes), max_chars)]
-        notes_content = "<br>".join(_esc(line) for line in notes_lines)
-        notes_html = """
-        <div class="notes-wrapper">
-          <div class="notes-label">ملاحظات</div>
-          <div class="notes-content">{}</div>
-        </div>
-        """.format(notes_content)
+            details = "{} — {}".format(d_plate, d_goods)
+            row_data = ["", str(d_name), details, ""]
+            for i, val in enumerate(row_data):
+                draw_text_center(c, val, col_centers[i], row_y + 8,
+                                 size=12, color=COLOR_TEXT_DARK)
 
-    body = """
-      <div class="info-card">
-        <div class="info-top">
-          <div>
-            <span class="lbl">العميل</span>
-            <span class="val-client">{client}</span>
-          </div>
-          <div style="text-align:left">
-            <span class="lbl">رقم الفاتورة</span>
-            <span class="val-inv">{inv_no}</span>
-          </div>
-        </div>
-        <div class="info-grid">
-          <div><small>التاريخ</small><span>{date}</span></div>
-          <div><small>رقم البيان</small><span>{stmt}</span></div>
-          <div><small>المركز</small><span>{center}</span></div>
-          <div><small>عدد القواطر</small><span>{qawakir}</span></div>
-        </div>
-      </div>
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.8)
+    c.rect(table_x, current_y, table_width,
+           table_top - current_y, fill=0, stroke=1)
 
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:7%">م</th>
-              <th style="width:48%">البيان / الوصف</th>
-              <th style="width:29%">التفاصيل</th>
-              <th style="width:16%">المبلغ</th>
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
+    total = invoice_data.get('amount', 0) or 0
 
-      {drivers}
+    if current_y - 70 < 100:
+        draw_footer(c, width, print_datetime)
+        c.showPage()
+        current_y = draw_header(c, width, height, "ملخص الفاتورة")
+        current_y -= 20
 
-      <div class="total-box">
-        <span class="lbl">الإجمالي الكلي</span>
-        <span class="mid">فقط لا غير</span>
-        <span class="total-amt">{total}</span>
-      </div>
+    current_y -= 10
 
-      {notes}
-    """.format(
-        client=_esc(client_name, "—"),
-        inv_no=_esc(data.get("invoice_no"), "—"),
-        date=_esc(data.get("date"), "—"),
-        stmt=_esc(data.get("statement_no"), "—"),
-        center=_esc(data.get("center_name"), "—"),
-        qawakir=_esc(data.get("qawakir_count"), "—"),
-        rows="".join(rows_html),
-        drivers=drivers_html,
-        total=_fmt_num(total, "0.00"),
-        notes=notes_html,
-    )
+    total_h = 42
+    total_y = current_y - total_h
 
-    html = _render_html_document(
-        "فـاتــورة", None, body, landscape_mode=False
-    )
-    return _save_html(filepath, html)
+    draw_rect(c, table_x + 2, total_y - 2, table_width, total_h,
+              fill_color=COLOR_LINE)
+    draw_rect(c, table_x, total_y, table_width, total_h,
+              fill_color=COLOR_HEADER, border_color=COLOR_GOLD,
+              border_width=1.2)
+    draw_rect(c, table_x, total_y + total_h - 3.5, table_width, 3.5,
+              fill_color=COLOR_GOLD)
+
+    try:
+        total_str = "{:,.2f}".format(float(total))
+    except (ValueError, TypeError):
+        total_str = str(total)
+
+    draw_text_right(c, "الإجمالي الكلي",
+                    table_x + table_width - 20, total_y + 15,
+                    size=15, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, total_str,
+                   table_x + 20, total_y + 12,
+                   size=22, color=COLOR_TEXT_LIGHT)
+    draw_text_center(c, "فقط لا غير",
+                     table_x + table_width / 2, total_y + 15,
+                     size=11, color=COLOR_GOLD_LIGHT)
+
+    draw_footer(c, width, print_datetime)
+    c.showPage()
+    c.save()
+    return filepath
 
 
 # ========================================================
 #   2. سند القبض
 # ========================================================
 def generate_receipt_pdf(receipt_data, client_name, filename=None):
-    filepath = _build_filepath("سند_قبض", client_name, filename, ".html")
-    data = receipt_data or {}
-    amount = data.get("amount", 0) or 0
-    notes_html = (
-        "<p style='margin:4px 0'><strong>البيان:</strong> {}</p>".format(
-            _esc(data.get("notes"))
-        )
-        if data.get("notes") else ""
-    )
+    register_font()
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
-    body = """
-      <div class="info-card" style="padding:14px 16px; font-size:14px; line-height:1.9">
-        <p style="margin:4px 0"><strong>التاريخ:</strong> {date}</p>
-        <p style="margin:4px 0"><strong>اسم العميل:</strong> <span style="font-size:16px; font-weight:bold">{client}</span></p>
-        {notes}
-      </div>
-      <div class="total-box">
-        <span class="lbl">المبلغ المستلم</span>
-        <span class="mid">فقط لا غير</span>
-        <span class="total-amt">{amount} ريال</span>
-      </div>
-      <div class="sig-grid">
-        <div class="sig-line">توقيع المستلم</div>
-        <div class="sig-line">توقيع أمين الصندوق</div>
-      </div>
-    """.format(
-        date=_esc(data.get("date"), "—"),
-        client=_esc(client_name, "—"),
-        notes=notes_html,
-        amount=_fmt_num(amount, "0.00"),
-    )
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = (client_name or "عميل").replace(' ', '_')
+        filename = "سند_قبض_{}_{}.pdf".format(safe_name, timestamp)
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
 
-    html = _render_html_document(
-        "سـنـد قـبـض", None, body, landscape_mode=False
-    )
-    return _save_html(filepath, html)
+    c = canvas.Canvas(filepath, pagesize=A4)
+    width, height = A4
+
+    y = draw_header(c, width, height, "سـنـد قـبـض")
+    y -= 15
+
+    box_height = 155
+    box_y = y - box_height
+
+    draw_rect(c, 40, box_y, width - 80, box_height,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
+    draw_rect(c, width - 43, box_y, 3, box_height, fill_color=COLOR_GOLD)
+
+    draw_text_right(c, "التاريخ:",
+                    width - 55, box_y + box_height - 22,
+                    size=12, color=COLOR_TEXT_GRAY)
+    draw_text_right(c, str(receipt_data.get('date', '') or '—'),
+                    width - 110, box_y + box_height - 22,
+                    size=13, color=COLOR_TEXT_DARK)
+
+    draw_line(c, 55, box_y + box_height - 36,
+              width - 55, box_y + box_height - 36,
+              color=COLOR_BORDER, width=0.6)
+
+    draw_text_right(c, "اسم العميل:",
+                    width - 55, box_y + box_height - 66,
+                    size=12, color=COLOR_TEXT_GRAY)
+    draw_text_right(c, client_name,
+                    width - 140, box_y + box_height - 66,
+                    size=16, color=COLOR_TEXT_DARK)
+
+    draw_line(c, 55, box_y + box_height - 86,
+              width - 55, box_y + box_height - 86,
+              color=COLOR_BORDER, width=0.6)
+
+    if receipt_data.get('notes'):
+        draw_text_right(c, "البيان:",
+                        width - 55, box_y + 28,
+                        size=12, color=COLOR_TEXT_GRAY)
+        draw_text_right(c, str(receipt_data['notes']),
+                        width - 110, box_y + 28,
+                        size=13, color=COLOR_TEXT_DARK)
+
+    amount = receipt_data.get('amount', 0) or 0
+    amount_y = box_y - 35
+
+    draw_rect(c, 40, amount_y, width - 80, 68,
+              fill_color=COLOR_HEADER, border_color=COLOR_GOLD, border_width=1.5)
+    draw_rect(c, 40, amount_y + 64, width - 80, 4, fill_color=COLOR_GOLD)
+
+    draw_text_right(c, "المبلغ المستلم:",
+                    width - 60, amount_y + 26,
+                    size=14, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "{} ريال".format(amount),
+                   60, amount_y + 20,
+                   size=22, color=COLOR_TEXT_LIGHT)
+
+    sig_y = amount_y - 75
+    draw_text_center(c, "توقيع المستلم", 150, sig_y,
+                     size=12, color=COLOR_TEXT_DARK)
+    draw_line(c, 80, sig_y - 14, 220, sig_y - 14, color=COLOR_BORDER, width=1)
+
+    draw_text_center(c, "توقيع أمين الصندوق", width - 150, sig_y,
+                     size=12, color=COLOR_TEXT_DARK)
+    draw_line(c, width - 220, sig_y - 14, width - 80, sig_y - 14,
+              color=COLOR_BORDER, width=1)
+
+    draw_footer(c, width, print_datetime)
+    c.showPage()
+    c.save()
+    return filepath
 
 
 # ========================================================
-#   3. كشف حساب عميل
+#   3. كشف الحساب — دالة مساعدة للرأس
+# ========================================================
+def draw_statement_header_simple(c, width, height, title,
+                                  client_name=None, period_text=None):
+    header_height = 58
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 2, width, 2,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 29, size=17)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 28, height - 22,
+                    size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 28, height - 40,
+                    size=10, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 28, height - 22,
+                   size=12, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 28, height - 40,
+                   size=9, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_PHONE_SHORT,
+                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "تاريخ الطباعة: " + datetime.now().strftime("%Y-%m-%d  %H:%M"),
+                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 2
+    title_height = 32
+
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+
+    draw_text_right(c, title, width - 45, title_y - 20,
+                    size=17, color=COLOR_HEADER)
+
+    if client_name:
+        draw_text_right(c, "|  " + client_name,
+                        width - 210, title_y - 20,
+                        size=15, color=COLOR_GOLD)
+
+    if period_text:
+        draw_text_left(c, period_text, 45, title_y - 20,
+                       size=11, color=COLOR_TEXT_GRAY)
+
+    return title_y - title_height - 8
+
+
+def draw_statement_footer(c, width):
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
+
+    draw_line(c, 30, 26, width - 30, 26, color=COLOR_GOLD, width=0.8)
+
+    draw_text_right(c, COMPANY_NAME_AR,
+                    width - 35, 13, size=9, color=COLOR_TEXT_GRAY)
+
+    draw_text_center(c, COMPANY_PHONE,
+                     width / 2, 13, size=9, color=COLOR_TEXT_GRAY)
+
+    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
+                   35, 13, size=8, color=COLOR_TEXT_GRAY)
+
+
+# ========================================================
+#   3. كشف حساب عميل (مع الرصيد الافتتاحي)
 # ========================================================
 def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                             balance, period_text=None, filename=None,
-                            opening=None, opening_year=None):
-    filepath = _build_filepath("كشف_حساب", client_name, filename, ".html")
-    opening_val = _safe_opening(opening)
-    has_opening = abs(opening_val) > 0.001
+                            opening=0, opening_year=None):
+    register_font()
 
-    reordered_rows = []
-    for row in (rows or []):
-        if len(row) >= 7:
-            date, doc_no, stmt_no, center, desc, amount, rtype = row[:7]
-            reordered_rows.append(
-                (date, doc_no, rtype, stmt_no, center, desc, amount)
-            )
-        else:
-            reordered_rows.append(row)
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = (client_name or "عميل").replace(' ', '_')
+        filename = "كشف_حساب_{}_{}.pdf".format(safe_name, timestamp)
 
-    html_rows = []
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
 
-    if has_opening:
-        year_txt = str(opening_year) if opening_year else ""
-        html_rows.append(
-            "<tr class='opening'>"
-            "<td>—</td>"
-            "<td>—</td>"
-            "<td>افتتاحي</td>"
-            "<td>—</td>"
-            "<td>—</td>"
-            "<td style='text-align:right'>رصيد افتتاحي (سنة {})</td>"
-            "<td>{}</td>"
-            "</tr>".format(_esc(year_txt), _fmt_num(abs(opening_val)))
-        )
+    c = canvas.Canvas(filepath, pagesize=landscape(A4))
+    width, height = landscape(A4)
 
-    for row in reordered_rows:
-        vals = list(row) + ["—"] * max(0, 7 - len(row))
-        date, doc_no, rtype, stmt_no, center, desc, amount = vals[:7]
-        cls = ("green" if "سند" in str(rtype or "")
-               else "red" if "فاتورة" in str(rtype or "")
-               else "dark")
-        html_rows.append(
-            "<tr>"
-            "<td>{date}</td>"
-            "<td>{doc}</td>"
-            "<td class='{cls}' style='font-weight:bold'>{rtype}</td>"
-            "<td>{stmt}</td>"
-            "<td>{center}</td>"
-            "<td style='text-align:right'>{desc}</td>"
-            "<td class='dark' style='font-weight:bold'>{amount}</td>"
-            "</tr>".format(
-                date=_esc(date),
-                doc=_esc(doc_no),
-                cls=cls,
-                rtype=_esc(rtype),
-                stmt=_esc(stmt_no),
-                center=_esc(center),
-                desc=_esc(desc),
-                amount=_fmt_num(amount),
-            )
-        )
+    header_height = 58
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 2, width, 2,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 29, size=17)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 28, height - 22,
+                    size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 28, height - 40,
+                    size=10, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 28, height - 22,
+                   size=12, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 28, height - 40,
+                   size=9, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_PHONE_SHORT,
+                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "تاريخ الطباعة: " + datetime.now().strftime("%Y-%m-%d  %H:%M"),
+                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 2
+    title_height = 32
+
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+
+    draw_text_right(c, "كشف حساب عميل",
+                    width - 45, title_y - 20,
+                    size=17, color=COLOR_HEADER)
+
+    if client_name:
+        draw_text_right(c, "|  " + client_name,
+                        width - 210, title_y - 20,
+                        size=15, color=COLOR_GOLD)
+
+    if period_text:
+        draw_text_left(c, period_text,
+                       45, title_y - 20,
+                       size=11, color=COLOR_TEXT_GRAY)
+
+    y = title_y - title_height - 8
+
+    table_x = 30
+    table_width = width - 60
+    row_height = 26
+    header_height = 30
+
+    col_widths = [
+        table_width * 0.095,
+        table_width * 0.130,
+        table_width * 0.085,
+        table_width * 0.150,
+        table_width * 0.320,
+        table_width * 0.120,
+        table_width * 0.100,
+    ]
+    headers = ["التاريخ", "رقم المستند", "رقم البيان",
+               "المركز", "التفاصيل", "المبلغ", "النوع"]
+
+    x_right = table_x + table_width
+    col_positions = []
+    for w in col_widths:
+        col_center = x_right - w / 2
+        col_positions.append((x_right, col_center, w))
+        x_right -= w
+
+    def draw_table_header(y_top):
+        header_y = y_top - header_height
+        draw_rect(c, table_x, header_y, table_width, header_height,
+                  fill_color=COLOR_HEADER)
+        draw_rect(c, table_x, header_y - 2.5, table_width, 2.5,
+                  fill_color=COLOR_GOLD)
+        for i, h in enumerate(headers):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, h, col_center, header_y + 10,
+                             size=12, color=COLOR_TEXT_LIGHT)
+        return header_y
+
+    header_y = draw_table_header(y)
+    current_y = header_y
+
+    def new_page(title_text):
+        draw_statement_footer(c, width)
+        c.showPage()
+        hy = draw_statement_header_simple(c, width, height, title_text,
+                                           client_name=client_name,
+                                           period_text=period_text)
+        return draw_table_header(hy)
+
+    # ══════════════════════════════════════════════
+    #   ✅ سطر الرصيد الافتتاحي
+    # ══════════════════════════════════════════════
+    if opening and abs(opening) > 0.001:
+        if current_y - row_height < 100:
+            header_y = new_page("كشف حساب (تكملة)")
+            current_y = header_y
+
+        current_y -= row_height
+        row_y = current_y
+
+        draw_rect(c, table_x, row_y, table_width, row_height,
+                  fill_color='#FFF9E6')
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_GOLD, width=0.8)
+
+        opening_values = [
+            "—", "—", "—", "—",
+            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
+            "{:,.2f}".format(opening),
+            "افتتاحي",
+        ]
+        for i, val in enumerate(opening_values):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, str(val), col_center, row_y + 8,
+                             size=11, color=COLOR_GOLD)
+
+    # ─── صفوف الحركات ───
+    for idx, row in enumerate(rows):
+        if current_y - row_height < 100:
+            header_y = new_page("كشف حساب (تكملة)")
+            current_y = header_y
+
+        current_y -= row_height
+        row_y = current_y
+
+        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_LINE, width=0.3)
+
+        for i, item in enumerate(row):
+            if item is None or item == "":
+                item = "—"
+            _, col_center, _ = col_positions[i]
+            if i == 6:
+                color = COLOR_GREEN if "سند" in str(item) else COLOR_RED
+            else:
+                color = COLOR_TEXT_DARK
+            if i == 5 and isinstance(item, (int, float)):
+                item = "{:,.2f}".format(item)
+            draw_text_center(c, str(item), col_center, row_y + 8,
+                             size=11, color=color)
+
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.8)
+    c.rect(table_x, current_y, table_width,
+           header_y + header_height - current_y, fill=0, stroke=1)
+
+    current_y -= 12
+
+    if current_y - 60 < 50:
+        new_page("ملخص الحساب")
+        current_y = current_y - 15
+
+    summary_height = 58
+    summary_y = current_y - summary_height
+    summary_x = 30
+    summary_width = width - 60
+
+    draw_rect(c, summary_x, summary_y, summary_width, summary_height,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
+    draw_rect(c, summary_x + summary_width - 3, summary_y, 3, summary_height,
+              fill_color=COLOR_GOLD)
+
+    mid1 = summary_x + summary_width * 0.66
+    mid2 = summary_x + summary_width * 0.33
+
+    draw_text_center(c, "إجمالي الفواتير",
+                     summary_x + summary_width * 0.83, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_invoices),
+                     summary_x + summary_width * 0.83, summary_y + 14,
+                     size=16, color=COLOR_TEXT_DARK)
+
+    draw_text_center(c, "إجمالي السندات",
+                     summary_x + summary_width * 0.50, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_receipts),
+                     summary_x + summary_width * 0.50, summary_y + 14,
+                     size=16, color=COLOR_TEXT_DARK)
 
     if balance > 0:
-        status_txt = "عليكم: {}".format(_fmt_num(balance))
-        status_cls = "red"
+        status = "عليكم: {:,.2f} ريال".format(balance)
+        status_color = COLOR_RED
     elif balance < 0:
-        status_txt = "لكم: {}".format(_fmt_num(abs(balance)))
-        status_cls = "green"
+        status = "لكم: {:,.2f} ريال".format(abs(balance))
+        status_color = COLOR_GREEN
     else:
-        status_txt = "الحساب متوازن"
-        status_cls = "dark"
+        status = "الحساب متوازن"
+        status_color = COLOR_TEXT_DARK
 
-    body = """
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:13%">التاريخ</th>
-              <th style="width:15%">رقم المستند</th>
-              <th style="width:11%">النوع</th>
-              <th style="width:10%">رقم البيان</th>
-              <th style="width:12%">المركز</th>
-              <th style="width:27%">التفاصيل</th>
-              <th style="width:12%">المبلغ</th>
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-      <div class="summary-grid">
-        <div class="summary-card">
-          <small>الرصيد النهائي</small>
-          <strong class="{status_cls}">{status}</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي السندات</small>
-          <strong class="dark">{total_rec} ريال</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي الفواتير</small>
-          <strong class="dark">{total_inv} ريال</strong>
-        </div>
-      </div>
-    """.format(
-        rows="".join(html_rows) or "<tr><td colspan='7'>لا توجد حركات</td></tr>",
-        total_inv=_fmt_num(total_invoices, "0.00"),
-        total_rec=_fmt_num(total_receipts, "0.00"),
-        status_cls=status_cls,
-        status=status_txt,
-    )
+    draw_text_center(c, "الرصيد النهائي",
+                     summary_x + summary_width * 0.17, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, status,
+                     summary_x + summary_width * 0.17, summary_y + 14,
+                     size=16, color=status_color)
 
-    html = _render_html_document(
-        "كشف حساب عميل", None, body, landscape_mode=False
-    )
-    return _save_html(filepath, html)
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.5)
+    c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
+    c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
+
+    draw_statement_footer(c, width)
+    c.showPage()
+    c.save()
+    return filepath
 
 
 # ========================================================
-#   4. تقرير الأرصدة
+#   4. تقرير الأرصدة — 3 أقسام
 # ========================================================
 def generate_balances_pdf(report_data, filename=None):
-    filepath = _build_filepath("تقرير_الأرصدة", None, filename, ".html")
-    data = report_data or {}
+    register_font()
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
-    clients = data.get("clients_debit") or []
-    debtors = data.get("debtors_debit") or []
-    suppliers = data.get("suppliers_credit") or []
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = "تقرير_الأرصدة_{}.pdf".format(timestamp)
 
-    def _calc_totals(entries, is_supplier=False):
-        t_debit = 0.0
-        t_credit = 0.0
-        for _, bal in entries:
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
+
+    c = canvas.Canvas(filepath, pagesize=landscape(A4))
+    width, height = landscape(A4)
+
+    header_height = 58
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 2, width, 2,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 29, size=17)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 28, height - 22,
+                    size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 28, height - 40,
+                    size=10, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 28, height - 22,
+                   size=12, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 28, height - 40,
+                   size=9, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_PHONE_SHORT,
+                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
+                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 2
+    title_height = 32
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+    draw_text_center(c, "تقرير الأرصدة",
+                     width / 2, title_y - title_height + 10,
+                     size=18, color=COLOR_HEADER)
+
+    y = title_y - title_height - 8
+
+    table_x = 30
+    table_width = width - 60
+    section_w = table_width / 3.0
+
+    name_ratio = 0.50
+    debit_ratio = 0.25
+    credit_ratio = 0.25
+
+    name_w = section_w * name_ratio
+    debit_w = section_w * debit_ratio
+    credit_w = section_w * credit_ratio
+
+    sec_clients_x = table_x + table_width - section_w
+    sec_debtors_x = table_x + table_width - 2 * section_w
+    sec_suppliers_x = table_x
+
+    section_header_h = 38
+    col_header_h = 28
+
+    y_sec = y - section_header_h
+
+    draw_rect(c, sec_clients_x, y_sec, section_w, section_header_h,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, sec_clients_x, y_sec - 2, section_w, 2,
+              fill_color=COLOR_GOLD)
+    draw_text_center(c, "العملاء",
+                     sec_clients_x + section_w / 2, y_sec + 22,
+                     size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_center(c, "(لك عليهم)",
+                     sec_clients_x + section_w / 2, y_sec + 8,
+                     size=10, color=COLOR_GOLD_LIGHT)
+
+    draw_rect(c, sec_debtors_x, y_sec, section_w, section_header_h,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, sec_debtors_x, y_sec - 2, section_w, 2,
+              fill_color=COLOR_GOLD)
+    draw_text_center(c, "المدينون لي",
+                     sec_debtors_x + section_w / 2, y_sec + 22,
+                     size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_center(c, "(ديون شخصية)",
+                     sec_debtors_x + section_w / 2, y_sec + 8,
+                     size=10, color=COLOR_GOLD_LIGHT)
+
+    draw_rect(c, sec_suppliers_x, y_sec, section_w, section_header_h,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, sec_suppliers_x, y_sec - 2, section_w, 2,
+              fill_color=COLOR_GOLD)
+    draw_text_center(c, "الموردون",
+                     sec_suppliers_x + section_w / 2, y_sec + 22,
+                     size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_center(c, "(عليّ لهم)",
+                     sec_suppliers_x + section_w / 2, y_sec + 8,
+                     size=10, color=COLOR_GOLD_LIGHT)
+
+    y_col = y_sec - col_header_h
+
+    def draw_sub_headers(x_section):
+        x_name = x_section + section_w - name_w
+        x_debit = x_name - debit_w
+        x_credit = x_debit - credit_w
+
+        draw_rect(c, x_name, y_col, name_w, col_header_h,
+                  fill_color=COLOR_CARD, border_color=COLOR_BORDER,
+                  border_width=0.6)
+        draw_text_center(c, "الاسم",
+                         x_name + name_w / 2, y_col + 9,
+                         size=11, color=COLOR_HEADER)
+
+        draw_rect(c, x_debit, y_col, debit_w, col_header_h,
+                  fill_color='#E8F5E9', border_color=COLOR_BORDER,
+                  border_width=0.6)
+        draw_text_center(c, "مدين",
+                         x_debit + debit_w / 2, y_col + 9,
+                         size=11, color=COLOR_GREEN)
+
+        draw_rect(c, x_credit, y_col, credit_w, col_header_h,
+                  fill_color='#FFEBEE', border_color=COLOR_BORDER,
+                  border_width=0.6)
+        draw_text_center(c, "دائن",
+                         x_credit + credit_w / 2, y_col + 9,
+                         size=11, color=COLOR_RED)
+
+        return x_name, x_debit, x_credit
+
+    cols_clients = draw_sub_headers(sec_clients_x)
+    cols_debtors = draw_sub_headers(sec_debtors_x)
+    cols_suppliers = draw_sub_headers(sec_suppliers_x)
+
+    y = y_col
+
+    row_h = 28
+    max_rows = max(len(report_data['clients_debit']),
+                   len(report_data['debtors_debit']),
+                   len(report_data['suppliers_credit']),
+                   1)
+
+    def draw_section_row(x_section, cols, name, bal, is_supplier, row_index):
+        x_name, x_debit, x_credit = cols
+        bg = COLOR_BG if row_index % 2 == 0 else COLOR_CARD
+
+        draw_rect(c, x_name, y - row_h, name_w, row_h,
+                  fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
+        if name:
+            draw_text_right(c, name,
+                            x_name + name_w - 6, y - row_h + 9,
+                            size=10, color=COLOR_TEXT_DARK)
+
+        if bal is None or bal == 0:
+            debit_val = 0
+            credit_val = 0
+        elif not is_supplier:
+            if bal > 0:
+                debit_val = bal
+                credit_val = 0
+            else:
+                debit_val = 0
+                credit_val = abs(bal)
+        else:
+            if bal > 0:
+                debit_val = 0
+                credit_val = bal
+            else:
+                debit_val = abs(bal)
+                credit_val = 0
+
+        draw_rect(c, x_debit, y - row_h, debit_w, row_h,
+                  fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
+        if debit_val > 0:
+            try:
+                v = "{:,.2f}".format(debit_val)
+            except:
+                v = str(debit_val)
+            draw_text_center(c, v, x_debit + debit_w / 2, y - row_h + 9,
+                             size=9, color=COLOR_GREEN)
+
+        draw_rect(c, x_credit, y - row_h, credit_w, row_h,
+                  fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
+        if credit_val > 0:
+            try:
+                v = "{:,.2f}".format(credit_val)
+            except:
+                v = str(credit_val)
+            draw_text_center(c, v, x_credit + credit_w / 2, y - row_h + 9,
+                             size=9, color=COLOR_RED)
+
+    for i in range(max_rows):
+        if i < len(report_data['clients_debit']):
+            n, b = report_data['clients_debit'][i]
+            draw_section_row(sec_clients_x, cols_clients, n, b, False, i)
+        else:
+            draw_section_row(sec_clients_x, cols_clients, None, 0, False, i)
+
+        if i < len(report_data['debtors_debit']):
+            n, b = report_data['debtors_debit'][i]
+            draw_section_row(sec_debtors_x, cols_debtors, n, b, False, i)
+        else:
+            draw_section_row(sec_debtors_x, cols_debtors, None, 0, False, i)
+
+        if i < len(report_data['suppliers_credit']):
+            n, b = report_data['suppliers_credit'][i]
+            draw_section_row(sec_suppliers_x, cols_suppliers, n, b, True, i)
+        else:
+            draw_section_row(sec_suppliers_x, cols_suppliers, None, 0, True, i)
+
+        y -= row_h
+
+    total_row_h = 32
+    y_total = y - total_row_h
+
+    def draw_section_total(x_section, cols, items, is_supplier):
+        x_name, x_debit, x_credit = cols
+
+        total_debit = 0
+        total_credit = 0
+
+        for _, bal in items:
             if bal is None or bal == 0:
                 continue
-            try:
-                bal = float(bal)
-            except (TypeError, ValueError):
-                continue
             if not is_supplier:
                 if bal > 0:
-                    t_debit += bal
+                    total_debit += bal
                 else:
-                    t_credit += abs(bal)
+                    total_credit += abs(bal)
             else:
                 if bal > 0:
-                    t_credit += bal
+                    total_credit += bal
                 else:
-                    t_debit += abs(bal)
-        return t_debit, t_credit
+                    total_debit += abs(bal)
 
-    def _section_panel(title, subtitle_lbl, entries, is_supplier=False):
-        rows = []
-        for entry in entries:
-            name, bal = entry if len(entry) >= 2 else ("—", 0)
+        bg = '#FFF9E6'
+
+        draw_rect(c, x_name, y_total, name_w, total_row_h,
+                  fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
+        draw_text_center(c, "الإجمالي",
+                         x_name + name_w / 2, y_total + 10,
+                         size=11, color=COLOR_HEADER)
+
+        draw_rect(c, x_debit, y_total, debit_w, total_row_h,
+                  fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
+        if total_debit > 0:
             try:
-                bal_f = float(bal) if bal not in (None, "") else 0.0
-            except (TypeError, ValueError):
-                bal_f = 0.0
-            if not is_supplier:
-                debit_val = bal_f if bal_f > 0 else 0
-                credit_val = abs(bal_f) if bal_f < 0 else 0
-            else:
-                debit_val = abs(bal_f) if bal_f < 0 else 0
-                credit_val = bal_f if bal_f > 0 else 0
-            rows.append(
-                "<tr>"
-                "<td style='text-align:right'>{name}</td>"
-                "<td class='green'>{d}</td>"
-                "<td class='red'>{c}</td>"
-                "</tr>".format(
-                    name=_esc(name),
-                    d=_fmt_num(debit_val, "—") if debit_val else "—",
-                    c=_fmt_num(credit_val, "—") if credit_val else "—",
-                )
-            )
-        t_debit, t_credit = _calc_totals(entries, is_supplier)
-        rows.append(
-            "<tr class='opening'>"
-            "<td>الإجمالي</td>"
-            "<td class='green'>{}</td>"
-            "<td class='red'>{}</td>"
-            "</tr>".format(
-                _fmt_num(t_debit, "0.00"),
-                _fmt_num(t_credit, "0.00"),
-            )
-        )
-        if not entries:
-            rows.insert(0, "<tr><td colspan='3'>لا توجد بيانات</td></tr>")
-        return """
-        <div class="col-panel">
-          <table>
-            <thead>
-              <tr>
-                <th colspan="3" style="background:#0F2C4C;color:#fff">
-                  {title}<br>
-                  <small style="font-weight:normal; color:#E8D9A8">{sub_lbl}</small>
-                </th>
-              </tr>
-              <tr>
-                <th style="background:#EEF2F7;color:#0F2C4C">الاسم</th>
-                <th style="background:#E8F5E9;color:#1E8449">مدين</th>
-                <th style="background:#FFEBEE;color:#C0392B">دائن</th>
-              </tr>
-            </thead>
-            <tbody>{rows}</tbody>
-          </table>
-        </div>
-        """.format(
-            title=_esc(title),
-            sub_lbl=_esc(subtitle_lbl),
-            rows="".join(rows),
-        )
+                v = "{:,.2f}".format(total_debit)
+            except:
+                v = str(total_debit)
+            draw_text_center(c, v, x_debit + debit_w / 2, y_total + 10,
+                             size=10, color=COLOR_GREEN)
 
-    panels_html = "".join([
-        _section_panel("العملاء", "(لك عليهم)", clients, is_supplier=False),
-        _section_panel("المدينون لي", "(ديون شخصية)", debtors, is_supplier=False),
-        _section_panel("الموردون", "(عليّ لهم)", suppliers, is_supplier=True),
-    ])
+        draw_rect(c, x_credit, y_total, credit_w, total_row_h,
+                  fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
+        if total_credit > 0:
+            try:
+                v = "{:,.2f}".format(total_credit)
+            except:
+                v = str(total_credit)
+            draw_text_center(c, v, x_credit + credit_w / 2, y_total + 10,
+                             size=10, color=COLOR_RED)
 
-    total_li = data.get("total_li", 0) or 0
-    total_ali = data.get("total_ali", 0) or 0
-    net = data.get("net", 0) or 0
-    try:
-        net = float(net)
-    except (TypeError, ValueError):
-        net = 0.0
+    draw_section_total(sec_clients_x, cols_clients,
+                       report_data['clients_debit'], False)
+    draw_section_total(sec_debtors_x, cols_debtors,
+                       report_data['debtors_debit'], False)
+    draw_section_total(sec_suppliers_x, cols_suppliers,
+                       report_data['suppliers_credit'], True)
 
+    y = y_total - 25
+
+    summary_h = 75
+    summary_y = y - summary_h
+
+    if summary_y < 60:
+        draw_footer(c, width, print_datetime)
+        c.showPage()
+        y = draw_header(c, width, height, "تقرير الأرصدة (تكملة)")
+        summary_y = y - summary_h - 15
+
+    draw_rect(c, table_x, summary_y, table_width, summary_h,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD,
+              border_width=1.2)
+    draw_rect(c, table_x, summary_y + summary_h - 3, table_width, 3,
+              fill_color=COLOR_GOLD)
+
+    col1_x = table_x + table_width * 0.83
+    col2_x = table_x + table_width * 0.50
+    col3_x = table_x + table_width * 0.17
+
+    draw_text_center(c, "إجمالي لي",
+                     col1_x, summary_y + 50,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f}".format(report_data['total_li']),
+                     col1_x, summary_y + 22,
+                     size=17, color=COLOR_GREEN)
+
+    draw_text_center(c, "إجمالي عليّ",
+                     col2_x, summary_y + 50,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f}".format(report_data['total_ali']),
+                     col2_x, summary_y + 22,
+                     size=17, color=COLOR_RED)
+
+    net = report_data['net']
     if net > 0:
         net_label = "الصافي (لك)"
-        net_cls = "green"
-        net_val = net
+        net_color = COLOR_GREEN
     elif net < 0:
         net_label = "الصافي (عليك)"
-        net_cls = "red"
-        net_val = abs(net)
+        net_color = COLOR_RED
+        net = abs(net)
     else:
         net_label = "الصافي"
-        net_cls = "dark"
-        net_val = 0
+        net_color = COLOR_TEXT_DARK
 
-    summary = """
-      <div class="summary-grid">
-        <div class="summary-card">
-          <small>{net_label}</small>
-          <strong class="{net_cls}">{net_val}</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي عليّ</small>
-          <strong class="red">{total_ali}</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي لي</small>
-          <strong class="green">{total_li}</strong>
-        </div>
-      </div>
-    """.format(
-        total_li=_fmt_num(total_li, "0.00"),
-        total_ali=_fmt_num(total_ali, "0.00"),
-        net_label=_esc(net_label),
-        net_cls=net_cls,
-        net_val=_fmt_num(net_val, "0.00"),
-    )
+    draw_text_center(c, net_label,
+                     col3_x, summary_y + 50,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f}".format(net),
+                     col3_x, summary_y + 22,
+                     size=17, color=net_color)
 
-    body = "<div class='cols-3'>{}</div>{}".format(panels_html, summary)
+    sep1_x = table_x + table_width * 0.33
+    sep2_x = table_x + table_width * 0.66
+    draw_line(c, sep1_x, summary_y + 10, sep1_x, summary_y + summary_h - 10,
+              color=COLOR_BORDER, width=0.5)
+    draw_line(c, sep2_x, summary_y + 10, sep2_x, summary_y + summary_h - 10,
+              color=COLOR_BORDER, width=0.5)
 
-    html = _render_html_document(
-        "تقرير الأرصدة", None, body, landscape_mode=True
-    )
-    return _save_html(filepath, html)
+    draw_footer(c, width, print_datetime)
+    c.showPage()
+    c.save()
+    return filepath
 
 
 # ========================================================
-#   5. كشف حساب مورد
+#   5. كشف حساب مورد (مع الرصيد الافتتاحي)
 # ========================================================
 def generate_supplier_statement_pdf(supplier_name, rows,
                                      total_expenses, total_payments,
                                      balance, period_text=None,
                                      filename=None,
-                                     opening=None, opening_year=None):
-    filepath = _build_filepath("كشف_مورد", supplier_name, filename, ".html")
-    opening_val = _safe_opening(opening)
-    has_opening = abs(opening_val) > 0.001
+                                     opening=0, opening_year=None):
+    register_font()
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
-    rows = list(rows or [])
-    if has_opening:
-        year_txt = str(opening_year) if opening_year else ""
-        opening_row = (
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = (supplier_name or "مورد").replace(' ', '_')
+        filename = "كشف_مورد_{}_{}.pdf".format(safe_name, timestamp)
+
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
+
+    c = canvas.Canvas(filepath, pagesize=landscape(A4))
+    width, height = landscape(A4)
+
+    header_height = 58
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 2, width, 2,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 29, size=17)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 28, height - 22,
+                    size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 28, height - 40,
+                    size=10, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 28, height - 22,
+                   size=12, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 28, height - 40,
+                   size=9, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_PHONE_SHORT,
+                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
+                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 2
+    title_height = 32
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+
+    draw_text_right(c, "كشف حساب مورد",
+                    width - 45, title_y - 20,
+                    size=17, color=COLOR_HEADER)
+
+    if supplier_name:
+        draw_text_right(c, "|  " + supplier_name,
+                        width - 210, title_y - 20,
+                        size=15, color=COLOR_GOLD)
+
+    if period_text:
+        draw_text_left(c, period_text,
+                       45, title_y - 20,
+                       size=11, color=COLOR_TEXT_GRAY)
+
+    y = title_y - title_height - 8
+
+    table_x = 30
+    table_width = width - 60
+    row_height = 26
+    header_height = 30
+
+    col_widths = [
+        table_width * 0.12,
+        table_width * 0.15,
+        table_width * 0.15,
+        table_width * 0.38,
+        table_width * 0.10,
+        table_width * 0.10,
+    ]
+    headers = ["التاريخ", "رقم المستند", "النوع",
+               "البيان", "مدين (لك)", "دائن (عليك)"]
+
+    x_right = table_x + table_width
+    col_positions = []
+    for w in col_widths:
+        col_center = x_right - w / 2
+        col_positions.append((x_right, col_center, w))
+        x_right -= w
+
+    def draw_table_header(y_top):
+        header_y = y_top - header_height
+        draw_rect(c, table_x, header_y, table_width, header_height,
+                  fill_color=COLOR_HEADER)
+        draw_rect(c, table_x, header_y - 2.5, table_width, 2.5,
+                  fill_color=COLOR_GOLD)
+        for i, h in enumerate(headers):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, h, col_center, header_y + 10,
+                             size=12, color=COLOR_TEXT_LIGHT)
+        return header_y
+
+    header_y = draw_table_header(y)
+    current_y = header_y
+
+    def new_page():
+        draw_statement_footer(c, width)
+        c.showPage()
+        hy = draw_statement_header_simple(c, width, height,
+                                           "كشف حساب مورد (تكملة)",
+                                           client_name=supplier_name,
+                                           period_text=period_text)
+        return draw_table_header(hy)
+
+    # ══════════════════════════════════════════════
+    #   ✅ سطر الرصيد الافتتاحي
+    # ══════════════════════════════════════════════
+    if opening and abs(opening) > 0.001:
+        if current_y - row_height < 100:
+            header_y = new_page()
+            current_y = header_y
+
+        current_y -= row_height
+        row_y = current_y
+
+        draw_rect(c, table_x, row_y, table_width, row_height,
+                  fill_color='#FFF9E6')
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_GOLD, width=0.8)
+
+        if opening > 0:
+            debit_str = "—"
+            credit_str = "{:,.2f}".format(opening)
+        else:
+            debit_str = "{:,.2f}".format(abs(opening))
+            credit_str = "—"
+
+        opening_values = [
             "—", "—", "افتتاحي",
-            "رصيد افتتاحي (سنة {})".format(year_txt),
-            opening_val if opening_val > 0 else 0,
-            abs(opening_val) if opening_val < 0 else 0,
-        )
-        rows = [opening_row] + rows
+            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
+            debit_str,
+            credit_str,
+        ]
+        for i, val in enumerate(opening_values):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, str(val), col_center, row_y + 8,
+                             size=11, color=COLOR_GOLD)
 
-    html_rows = []
+    # ─── صفوف الحركات ───
     for idx, row in enumerate(rows):
-        is_opening = has_opening and idx == 0
-        vals = list(row) + ["—"] * max(0, 6 - len(row))
-        date, doc_no, ttype, desc, debit, credit = vals[:6]
+        if current_y - row_height < 100:
+            header_y = new_page()
+            current_y = header_y
 
-        tr_class = " class='opening'" if is_opening else ""
-        cls_type = "gold" if is_opening else "dark"
+        current_y -= row_height
+        row_y = current_y
 
-        html_rows.append(
-            "<tr{cls}>"
-            "<td>{date}</td>"
-            "<td>{doc}</td>"
-            "<td class='{tcls}' style='font-weight:bold'>{ttype}</td>"
-            "<td style='text-align:right'>{desc}</td>"
-            "<td class='red' style='font-weight:bold'>{debit}</td>"
-            "<td class='green' style='font-weight:bold'>{credit}</td>"
-            "</tr>".format(
-                cls=tr_class,
-                date=_esc(date),
-                doc=_esc(doc_no),
-                tcls=cls_type,
-                ttype=_esc(ttype),
-                desc=_esc(desc),
-                debit=_fmt_num(debit) if debit else "—",
-                credit=_fmt_num(credit) if credit else "—",
-            )
-        )
+        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_LINE, width=0.3)
+
+        date, doc_no, ttype, desc, debit, credit = row
+        values = [
+            str(date or '—'),
+            str(doc_no or '—'),
+            str(ttype or '—'),
+            str(desc or '—'),
+            "{:,.2f}".format(debit) if debit else "—",
+            "{:,.2f}".format(credit) if credit else "—",
+        ]
+
+        for i, val in enumerate(values):
+            _, col_center, _ = col_positions[i]
+            if i == 4 and debit:
+                color = COLOR_RED
+            elif i == 5 and credit:
+                color = COLOR_GREEN
+            else:
+                color = COLOR_TEXT_DARK
+            draw_text_center(c, str(val), col_center, row_y + 8,
+                             size=11, color=color)
+
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.8)
+    c.rect(table_x, current_y, table_width,
+           header_y + header_height - current_y, fill=0, stroke=1)
+
+    current_y -= 12
+
+    if current_y - 60 < 50:
+        header_y = new_page()
+        current_y = header_y - 15
+
+    summary_height = 58
+    summary_y = current_y - summary_height
+    summary_x = 30
+    summary_width = width - 60
+
+    draw_rect(c, summary_x, summary_y, summary_width, summary_height,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
+    draw_rect(c, summary_x + summary_width - 3, summary_y, 3, summary_height,
+              fill_color=COLOR_GOLD)
+
+    mid1 = summary_x + summary_width * 0.66
+    mid2 = summary_x + summary_width * 0.33
+
+    draw_text_center(c, "إجمالي المشتريات",
+                     summary_x + summary_width * 0.83, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_expenses),
+                     summary_x + summary_width * 0.83, summary_y + 14,
+                     size=16, color=COLOR_RED)
+
+    draw_text_center(c, "إجمالي المدفوع",
+                     summary_x + summary_width * 0.50, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_payments),
+                     summary_x + summary_width * 0.50, summary_y + 14,
+                     size=16, color=COLOR_GREEN)
 
     if balance > 0:
-        status_txt = "عليك: {}".format(_fmt_num(balance))
-        status_cls = "red"
+        status = "عليك: {:,.2f} ريال".format(balance)
+        status_color = COLOR_RED
     elif balance < 0:
-        status_txt = "لك: {}".format(_fmt_num(abs(balance)))
-        status_cls = "green"
+        status = "لك: {:,.2f} ريال".format(abs(balance))
+        status_color = COLOR_GREEN
     else:
-        status_txt = "الحساب متوازن"
-        status_cls = "dark"
+        status = "الحساب متوازن"
+        status_color = COLOR_TEXT_DARK
 
-    body = """
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:14%">التاريخ</th>
-              <th style="width:16%">رقم المستند</th>
-              <th style="width:14%">النوع</th>
-              <th style="width:30%">البيان</th>
-              <th style="width:13%">مدين (لك)</th>
-              <th style="width:13%">دائن (عليك)</th>
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-      <div class="summary-grid">
-        <div class="summary-card">
-          <small>الرصيد</small>
-          <strong class="{status_cls}">{status}</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي المدفوع</small>
-          <strong class="green">{total_pay} ريال</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي المشتريات</small>
-          <strong class="red">{total_exp} ريال</strong>
-        </div>
-      </div>
-    """.format(
-        rows="".join(html_rows) or "<tr><td colspan='6'>لا توجد حركات</td></tr>",
-        total_exp=_fmt_num(total_expenses, "0.00"),
-        total_pay=_fmt_num(total_payments, "0.00"),
-        status_cls=status_cls,
-        status=status_txt,
-    )
+    draw_text_center(c, "الرصيد",
+                     summary_x + summary_width * 0.17, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, status,
+                     summary_x + summary_width * 0.17, summary_y + 14,
+                     size=16, color=status_color)
 
-    html = _render_html_document(
-        "كشف حساب مورد", None, body, landscape_mode=False
-    )
-    return _save_html(filepath, html)
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.5)
+    c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
+    c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
+
+    draw_statement_footer(c, width)
+    c.showPage()
+    c.save()
+    return filepath
 
 
 # ========================================================
-#   6. كشف حساب مدين لي
+#   6. كشف حساب مدين لي (مع الرصيد الافتتاحي)
 # ========================================================
 def generate_debtor_statement_pdf(debtor_name, rows,
                                     total_debit, total_credit,
                                     balance, period_text=None,
                                     filename=None,
-                                    opening=None, opening_year=None):
-    filepath = _build_filepath("كشف_مدين", debtor_name, filename, ".html")
-    opening_val = _safe_opening(opening)
-    has_opening = abs(opening_val) > 0.001
+                                    opening=0, opening_year=None):
+    register_font()
+    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
-    rows = list(rows or [])
-    if has_opening:
-        year_txt = str(opening_year) if opening_year else ""
-        opening_row = (
+    if filename is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = (debtor_name or "مدين").replace(' ', '_')
+        filename = "كشف_مدين_{}_{}.pdf".format(safe_name, timestamp)
+
+    filename = filename.replace('/', '_').replace('\\', '_')
+    filepath = os.path.join(PDF_FOLDER, filename)
+
+    c = canvas.Canvas(filepath, pagesize=landscape(A4))
+    width, height = landscape(A4)
+
+    header_height = 58
+    draw_rect(c, 0, height - header_height, width, header_height,
+              fill_color=COLOR_HEADER)
+    draw_rect(c, 0, height - header_height - 2, width, 2,
+              fill_color=COLOR_GOLD)
+
+    draw_logo(c, width / 2, height - 29, size=17)
+
+    draw_text_right(c, COMPANY_NAME_AR_LINE1,
+                    width / 2 - 28, height - 22,
+                    size=14, color=COLOR_TEXT_LIGHT)
+    draw_text_right(c, COMPANY_NAME_AR_LINE2,
+                    width / 2 - 28, height - 40,
+                    size=10, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, COMPANY_NAME_EN,
+                   width / 2 + 28, height - 22,
+                   size=12, color=COLOR_GOLD)
+    draw_text_left(c, COMPANY_NAME_EN_SUB,
+                   width / 2 + 28, height - 40,
+                   size=9, color=COLOR_GOLD_LIGHT)
+
+    draw_text_left(c, COMPANY_PHONE_SHORT,
+                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
+    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
+                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+
+    title_y = height - header_height - 2
+    title_height = 32
+    draw_rect(c, 0, title_y - title_height, width, title_height,
+              fill_color=COLOR_CARD)
+    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
+    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
+              color=COLOR_GOLD, width=1)
+
+    draw_text_right(c, "كشف حساب مدين لي",
+                    width - 45, title_y - 20,
+                    size=17, color=COLOR_HEADER)
+
+    if debtor_name:
+        draw_text_right(c, "|  " + debtor_name,
+                        width - 210, title_y - 20,
+                        size=15, color=COLOR_GOLD)
+
+    if period_text:
+        draw_text_left(c, period_text,
+                       45, title_y - 20,
+                       size=11, color=COLOR_TEXT_GRAY)
+
+    y = title_y - title_height - 8
+
+    table_x = 30
+    table_width = width - 60
+    row_height = 26
+    header_height = 30
+
+    col_widths = [
+        table_width * 0.12,
+        table_width * 0.15,
+        table_width * 0.15,
+        table_width * 0.38,
+        table_width * 0.10,
+        table_width * 0.10,
+    ]
+    headers = ["التاريخ", "رقم المستند", "النوع",
+               "البيان", "مدين (قرض)", "دائن (سداد)"]
+
+    x_right = table_x + table_width
+    col_positions = []
+    for w in col_widths:
+        col_center = x_right - w / 2
+        col_positions.append((x_right, col_center, w))
+        x_right -= w
+
+    def draw_table_header(y_top):
+        header_y = y_top - header_height
+        draw_rect(c, table_x, header_y, table_width, header_height,
+                  fill_color=COLOR_HEADER)
+        draw_rect(c, table_x, header_y - 2.5, table_width, 2.5,
+                  fill_color=COLOR_GOLD)
+        for i, h in enumerate(headers):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, h, col_center, header_y + 10,
+                             size=12, color=COLOR_TEXT_LIGHT)
+        return header_y
+
+    header_y = draw_table_header(y)
+    current_y = header_y
+
+    def new_page():
+        draw_statement_footer(c, width)
+        c.showPage()
+        hy = draw_statement_header_simple(c, width, height,
+                                           "كشف حساب مدين (تكملة)",
+                                           client_name=debtor_name,
+                                           period_text=period_text)
+        return draw_table_header(hy)
+
+    # ══════════════════════════════════════════════
+    #   ✅ سطر الرصيد الافتتاحي
+    # ══════════════════════════════════════════════
+    if opening and abs(opening) > 0.001:
+        if current_y - row_height < 100:
+            header_y = new_page()
+            current_y = header_y
+
+        current_y -= row_height
+        row_y = current_y
+
+        draw_rect(c, table_x, row_y, table_width, row_height,
+                  fill_color='#FFF9E6')
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_GOLD, width=0.8)
+
+        if opening > 0:
+            debit_str = "{:,.2f}".format(opening)
+            credit_str = "—"
+        else:
+            debit_str = "—"
+            credit_str = "{:,.2f}".format(abs(opening))
+
+        opening_values = [
             "—", "—", "افتتاحي",
-            "رصيد افتتاحي (سنة {})".format(year_txt),
-            opening_val if opening_val > 0 else 0,
-            abs(opening_val) if opening_val < 0 else 0,
-        )
-        rows = [opening_row] + rows
+            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
+            debit_str,
+            credit_str,
+        ]
+        for i, val in enumerate(opening_values):
+            _, col_center, _ = col_positions[i]
+            draw_text_center(c, str(val), col_center, row_y + 8,
+                             size=11, color=COLOR_GOLD)
 
-    html_rows = []
+    # ─── صفوف الحركات ───
     for idx, row in enumerate(rows):
-        is_opening = has_opening and idx == 0
-        vals = list(row) + ["—"] * max(0, 6 - len(row))
-        date, doc_no, ttype, desc, debit, credit = vals[:6]
+        if current_y - row_height < 100:
+            header_y = new_page()
+            current_y = header_y
 
-        tr_class = " class='opening'" if is_opening else ""
-        cls_type = "gold" if is_opening else "dark"
+        current_y -= row_height
+        row_y = current_y
 
-        html_rows.append(
-            "<tr{cls}>"
-            "<td>{date}</td>"
-            "<td>{doc}</td>"
-            "<td class='{tcls}' style='font-weight:bold'>{ttype}</td>"
-            "<td style='text-align:right'>{desc}</td>"
-            "<td class='red' style='font-weight:bold'>{debit}</td>"
-            "<td class='green' style='font-weight:bold'>{credit}</td>"
-            "</tr>".format(
-                cls=tr_class,
-                date=_esc(date),
-                doc=_esc(doc_no),
-                tcls=cls_type,
-                ttype=_esc(ttype),
-                desc=_esc(desc),
-                debit=_fmt_num(debit) if debit else "—",
-                credit=_fmt_num(credit) if credit else "—",
-            )
-        )
+        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
+        draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                  color=COLOR_LINE, width=0.3)
+
+        date, doc_no, ttype, desc, debit, credit = row
+        values = [
+            str(date or '—'),
+            str(doc_no or '—'),
+            str(ttype or '—'),
+            str(desc or '—'),
+            "{:,.2f}".format(debit) if debit else "—",
+            "{:,.2f}".format(credit) if credit else "—",
+        ]
+
+        for i, val in enumerate(values):
+            _, col_center, _ = col_positions[i]
+            if i == 4 and debit:
+                color = COLOR_RED
+            elif i == 5 and credit:
+                color = COLOR_GREEN
+            else:
+                color = COLOR_TEXT_DARK
+            draw_text_center(c, str(val), col_center, row_y + 8,
+                             size=11, color=color)
+
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.8)
+    c.rect(table_x, current_y, table_width,
+           header_y + header_height - current_y, fill=0, stroke=1)
+
+    current_y -= 12
+
+    if current_y - 60 < 50:
+        header_y = new_page()
+        current_y = header_y - 15
+
+    summary_height = 58
+    summary_y = current_y - summary_height
+    summary_x = 30
+    summary_width = width - 60
+
+    draw_rect(c, summary_x, summary_y, summary_width, summary_height,
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
+    draw_rect(c, summary_x + summary_width - 3, summary_y, 3, summary_height,
+              fill_color=COLOR_GOLD)
+
+    mid1 = summary_x + summary_width * 0.66
+    mid2 = summary_x + summary_width * 0.33
+
+    draw_text_center(c, "إجمالي القروض",
+                     summary_x + summary_width * 0.83, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_debit),
+                     summary_x + summary_width * 0.83, summary_y + 14,
+                     size=16, color=COLOR_RED)
+
+    draw_text_center(c, "إجمالي السداد",
+                     summary_x + summary_width * 0.50, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, "{:,.2f} ريال".format(total_credit),
+                     summary_x + summary_width * 0.50, summary_y + 14,
+                     size=16, color=COLOR_GREEN)
 
     if balance > 0:
-        status_txt = "مدين: {}".format(_fmt_num(balance))
-        status_cls = "red"
+        status = "مدين: {:,.2f} ريال".format(balance)
+        status_color = COLOR_RED
     elif balance < 0:
-        status_txt = "دائن: {}".format(_fmt_num(abs(balance)))
-        status_cls = "green"
+        status = "دائن: {:,.2f} ريال".format(abs(balance))
+        status_color = COLOR_GREEN
     else:
-        status_txt = "الحساب متوازن"
-        status_cls = "dark"
+        status = "الحساب متوازن"
+        status_color = COLOR_TEXT_DARK
 
-    body = """
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:14%">التاريخ</th>
-              <th style="width:16%">رقم المستند</th>
-              <th style="width:14%">النوع</th>
-              <th style="width:30%">البيان</th>
-              <th style="width:13%">مدين (قرض)</th>
-              <th style="width:13%">دائن (سداد)</th>
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-      <div class="summary-grid">
-        <div class="summary-card">
-          <small>الرصيد</small>
-          <strong class="{status_cls}">{status}</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي السداد</small>
-          <strong class="green">{total_cred} ريال</strong>
-        </div>
-        <div class="summary-card">
-          <small>إجمالي القروض</small>
-          <strong class="red">{total_deb} ريال</strong>
-        </div>
-      </div>
-    """.format(
-        rows="".join(html_rows) or "<tr><td colspan='6'>لا توجد حركات</td></tr>",
-        total_deb=_fmt_num(total_debit, "0.00"),
-        total_cred=_fmt_num(total_credit, "0.00"),
-        status_cls=status_cls,
-        status=status_txt,
-    )
+    draw_text_center(c, "الرصيد",
+                     summary_x + summary_width * 0.17, summary_y + 38,
+                     size=11, color=COLOR_TEXT_GRAY)
+    draw_text_center(c, status,
+                     summary_x + summary_width * 0.17, summary_y + 14,
+                     size=16, color=status_color)
 
-    html = _render_html_document(
-        "كشف حساب مدين لي", None, body, landscape_mode=False
-    )
-    return _save_html(filepath, html)
+    c.setStrokeColor(COLOR_BORDER)
+    c.setLineWidth(0.5)
+    c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
+    c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
+
+    draw_statement_footer(c, width)
+    c.showPage()
+    c.save()
+    return filepath
