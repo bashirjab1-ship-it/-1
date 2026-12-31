@@ -40,7 +40,7 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Redirect reportlab & use curl for p4a downloads
+    - name: Redirect reportlab & bypass broken p4a patch
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
@@ -63,6 +63,14 @@ jobs:
             return _orig_urlretrieve(url, filename, reporthook, data)
         urllib.request.urlretrieve = _curl_urlretrieve
         EOF
+        # إنشاء بديل فارغ لـ fix-setup.patch حتى لا يفشل الترقيع
+        mkdir -p .buildozer/android/platform
+        if [ ! -d ".buildozer/android/platform/python-for-android" ]; then
+          git clone --depth 1 https://github.com .buildozer/android/platform/python-for-android || true
+        fi
+        if [ -f ".buildozer/android/platform/python-for-android/pythonforandroid/recipes/reportlab/patches/fix-setup.patch" ]; then
+          : > .buildozer/android/platform/python-for-android/pythonforandroid/recipes/reportlab/patches/fix-setup.patch
+        fi
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
@@ -75,6 +83,8 @@ jobs:
 
     - name: Build APK
       run: |
+        # تفريغ أي ترقيع قديم في مجلد p4a قبل التنفيذ
+        find .buildozer -name "fix-setup.patch" -exec truncate -s 0 {} + 2>/dev/null || true
         yes | buildozer android debug
       env:
         ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -85,3 +95,4 @@ jobs:
       with:
         name: AlNabeel-Accounting-APK
         path: bin/*.apk
+
