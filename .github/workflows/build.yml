@@ -40,16 +40,23 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Use curl for all p4a downloads (bypass HTTP 403)
+    - name: Redirect reportlab & use curl for p4a downloads
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
-        import urllib.request, subprocess, os
+        import urllib.request, subprocess, os, shutil, glob
         _orig_urlretrieve = urllib.request.urlretrieve
         def _curl_urlretrieve(url, filename=None, reporthook=None, data=None):
             print(f"[p4a-download] Fetching: {url}", flush=True)
             if filename:
                 os.makedirs(os.path.dirname(os.path.abspath(filename)), exist_ok=True)
+                if "https://reportlab.com" in url:
+                    print("[p4a-download] Redirecting reportlab to PyPI...", flush=True)
+                    os.makedirs("/tmp/rl_pypi", exist_ok=True)
+                    subprocess.run(["pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==4.0.9", "-d", "/tmp/rl_pypi"], check=True)
+                    tar_file = glob.glob("/tmp/rl_pypi/reportlab-*.tar.gz")[0]
+                    shutil.copy(tar_file, filename)
+                    return (filename, {})
                 res = subprocess.run(["curl", "-fSL", "--retry", "3", "-A", "Mozilla/5.0", url, "-o", filename])
                 if res.returncode == 0 and os.path.exists(filename):
                     return (filename, {})
