@@ -35,31 +35,15 @@ jobs:
           libfreetype6-dev libjpeg-dev \
           libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & p4a
+    - name: Install Buildozer & Dependencies
       run: |
         pip install --upgrade pip wheel setuptools
-        pip install buildozer python-for-android "Cython>=0.29,<3.2" "setuptools<71.0.0"
+        pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Patch reportlab & gnu recipes locally
+    - name: Pre-download reportlab & packages from PyPI
       run: |
-        P4A_DIR=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
-        python -c "
-        import os
-        p4a = '$P4A_DIR'
-        rl = os.path.join(p4a, 'recipes', 'reportlab', '__init__.py')
-        if os.path.exists(rl):
-            txt = open(rl).read()
-            txt = txt.replace('https://reportlab.com', 'files.pythonhosted.org/packages/source/r/reportlab')
-            open(rl, 'w').write(txt)
-        for root, _, files in os.walk(os.path.join(p4a, 'recipes')):
-            for f in files:
-                if f == '__init__.py':
-                    fp = os.path.join(root, f)
-                    t = open(fp).read()
-                    if 'ftp.gnu.org/pub/gnu' in t:
-                        open(fp, 'w').write(t.replace('ftp.gnu.org/pub/gnu', 'ftpmirror.gnu.org'))
-        "
-        echo "p4a.source_dir = $P4A_DIR/.." >> buildozer.spec
+        mkdir -p ~/.buildozer/android/packages/reportlab
+        pip download --no-deps --no-binary :all: reportlab==4.0.9 -d ~/.buildozer/android/packages/reportlab
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
