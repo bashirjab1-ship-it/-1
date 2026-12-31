@@ -40,6 +40,16 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
+    - name: Fix HTTP 403 User-Agent for p4a downloads
+      run: |
+        SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
+        cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
+        import urllib.request
+        opener = urllib.request.build_opener()
+        opener.addheaders = [('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')]
+        urllib.request.install_opener(opener)
+        EOF
+
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
         mkdir -p ~/.buildozer/android/platform
@@ -53,7 +63,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .buildozer
-        key: p4a-cache-api34-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+        key: p4a-cache-api34-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
     - name: Build APK
       run: |
