@@ -55,7 +55,9 @@ jobs:
         mkdir -p "$SDK_ROOT/tools/bin"
 
         if [ ! -f "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-          wget -q https://google.com -O /tmp/cmdline-tools.zip
+          BASE_URL="https://google.com"
+          FILE_NAME="commandlinetools-linux-11076708_latest.zip"
+          wget -q "${BASE_URL}/${FILE_NAME}" -O /tmp/cmdline-tools.zip
           unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
           mv /tmp/cmdline-tools/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
           rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
