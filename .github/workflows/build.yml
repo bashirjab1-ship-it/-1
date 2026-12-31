@@ -24,6 +24,14 @@ jobs:
       with:
         python-version: '3.11'
 
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+
+    - name: Install Android SDK packages
+      run: |
+        yes | sdkmanager --licenses || true
+        yes | sdkmanager "build-tools;34.0.0" "platforms;android-34"
+
     - name: Install system dependencies
       run: |
         sudo apt-get update
@@ -40,34 +48,11 @@ jobs:
         pip install --upgrade pip wheel setuptools
         pip install buildozer "Cython>=0.29,<3.2" "setuptools<71.0.0"
 
-    - name: Cache Buildozer & Android SDK/NDK
+    - name: Cache Buildozer
       uses: actions/cache@v4
       with:
-        path: |
-          ~/.buildozer
-          .buildozer/android/platform/android-sdk
+        path: ~/.buildozer
         key: buildozer-cache-api34-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
-
-    - name: Setup sdkmanager for Buildozer
-      run: |
-        SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
-        mkdir -p "$SDK_ROOT/cmdline-tools/latest/bin"
-        mkdir -p "$SDK_ROOT/tools/bin"
-
-        if [ ! -f "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-          BASE_URL="https://google.com"
-          FILE_NAME="commandlinetools-linux-11076708_latest.zip"
-          wget -q "${BASE_URL}/${FILE_NAME}" -O /tmp/cmdline-tools.zip
-          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
-          mv /tmp/cmdline-tools/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
-          rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
-        fi
-
-        ln -sf "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
-        chmod +x "$SDK_ROOT/tools/bin/sdkmanager"
-
-        yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses || true
-        yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "build-tools;34.0.0" "platforms;android-34" || true
 
     - name: Clean stale build cache
       run: |
@@ -79,6 +64,7 @@ jobs:
       run: |
         yes | buildozer android debug
       env:
+        ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         ACTIONS_STEP_DEBUG: true
 
     - name: Upload APK artifact
