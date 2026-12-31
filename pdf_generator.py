@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-مولّد ملفات PDF للتقارير - النبيل لخدمات الشحن والتخليص الجمركي
-يستخدم مكتبة reportlab مع دعم كامل للعربية
-تصميم احترافي مدمج (Compact Professional) - هوية كحلي + ذهبي
-يدعم عرض الرصيد الافتتاحي في كشوف الحساب.
-"""
 import os
 from datetime import datetime
 
@@ -90,8 +83,8 @@ def ar_pdf(text):
     except:
         return str(text)
 
+# ============ الألوان ============
 
-# ============ الألوان (هوية كحلي + ذهبي) ============
 COLOR_BG = HexColor('#F8FAFC')
 COLOR_CARD = HexColor('#EEF2F7')
 COLOR_BORDER = HexColor('#B8C4D4')
@@ -141,6 +134,28 @@ def draw_line(c, x1, y1, x2, y2, color=COLOR_LINE, width=1):
     c.line(x1, y1, x2, y2)
 
 
+def wrap_text(text, font_name, font_size, max_width):
+    """يقسم النص إلى قائمة أسطر بحيث لا يتجاوز كل سطر العرض المحدد"""
+    if not text:
+        return [""]
+    text = str(text)
+    words = text.split()
+    lines = []
+    current_line = ""
+    for word in words:
+        test_line = current_line + " " + word if current_line else word
+        width = pdfmetrics.stringWidth(ar_pdf(test_line), font_name, font_size)
+        if width <= max_width:
+            current_line = test_line
+        else:
+            if current_line:
+                lines.append(current_line)
+            current_line = word
+    if current_line:
+        lines.append(current_line)
+    return lines
+
+
 # ============ شعار الشركة ============
 def draw_logo(c, cx, cy, size=22):
     c.setFillColor(COLOR_GOLD)
@@ -155,40 +170,32 @@ def draw_logo(c, cx, cy, size=22):
 # ============ رأس الصفحة الكامل ============
 def draw_header(c, width, height, title):
     header_height = 78
-
     draw_rect(c, 0, height - header_height, width, header_height,
               fill_color=COLOR_HEADER)
     draw_rect(c, 0, height - header_height - 3, width, 3,
               fill_color=COLOR_GOLD)
-
     draw_logo(c, width / 2, height - 40, size=22)
-
     draw_text_right(c, COMPANY_NAME_AR_LINE1,
                     width / 2 - 38, height - 32,
                     size=17, color=COLOR_TEXT_LIGHT)
     draw_text_right(c, COMPANY_NAME_AR_LINE2,
                     width / 2 - 38, height - 52,
                     size=12, color=COLOR_GOLD_LIGHT)
-
     draw_text_left(c, COMPANY_NAME_EN,
                    width / 2 + 38, height - 32,
                    size=15, color=COLOR_GOLD)
     draw_text_left(c, COMPANY_NAME_EN_SUB,
                    width / 2 + 38, height - 52,
                    size=11, color=COLOR_GOLD_LIGHT)
-
     title_y = height - header_height - 3
     title_height = 32
-
     draw_rect(c, 0, title_y - title_height, width, title_height,
               fill_color=COLOR_CARD)
     draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
     draw_line(c, 0, title_y - title_height, width, title_y - title_height,
               color=COLOR_GOLD, width=1)
-
     draw_text_center(c, title, width / 2, title_y - title_height + 10,
                      size=18, color=COLOR_HEADER)
-
     return title_y - title_height - 12
 
 
@@ -196,15 +203,11 @@ def draw_header(c, width, height, title):
 def draw_footer(c, width, print_datetime=None):
     if print_datetime is None:
         print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
-
     draw_line(c, 40, 44, width - 40, 44, color=COLOR_GOLD, width=1)
-
     draw_text_center(c, COMPANY_NAME_AR,
                      width / 2, 30, size=11, color=COLOR_TEXT_GRAY)
-
     draw_text_center(c, COMPANY_PHONE,
                      width / 2, 16, size=10, color=COLOR_TEXT_GRAY)
-
     draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
                    40, 16, size=9, color=COLOR_TEXT_GRAY)
 
@@ -215,56 +218,46 @@ def draw_footer(c, width, print_datetime=None):
 def draw_unified_info_card(c, x, y_top, width, invoice_data, client_name):
     card_height = 72
     card_y = y_top - card_height
-
     draw_rect(c, x, card_y, width, card_height,
               fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
     draw_rect(c, x + width - 4, card_y, 4, card_height, fill_color=COLOR_GOLD)
-
     line1_y = card_y + card_height - 22
     right_x = x + width - 16
     draw_text_right(c, "العميل", right_x, line1_y + 8,
                     size=10, color=COLOR_TEXT_GRAY)
     draw_text_right(c, client_name or '—', right_x, line1_y - 12,
                     size=17, color=COLOR_TEXT_DARK)
-
     sep_x = x + width * 0.50
     draw_line(c, sep_x, line1_y - 16, sep_x, line1_y + 14,
               color=COLOR_BORDER, width=0.5)
-
     left_x = x + 16
     inv_no = str(invoice_data.get('invoice_no', '') or '—')
     draw_text_left(c, "رقم الفاتورة", left_x, line1_y + 8,
                    size=10, color=COLOR_TEXT_GRAY)
     draw_text_left(c, inv_no, left_x, line1_y - 12,
                    size=15, color=COLOR_TEXT_DARK)
-
     mid_sep_y = card_y + 30
     draw_line(c, x + 12, mid_sep_y, x + width - 16, mid_sep_y,
               color=COLOR_BORDER, width=0.4)
-
     line2_label_y = card_y + 16
     line2_value_y = card_y + 4
     col_w = (width - 28) / 4.0
-
     fields = [
         ("التاريخ", str(invoice_data.get('date', '') or '—')),
         ("رقم البيان", str(invoice_data.get('statement_no', '') or '—')),
         ("المركز", str(invoice_data.get('center_name', '') or '—')),
         ("عدد القواطر", str(invoice_data.get('qawakir_count', '') or '—')),
     ]
-
     for i, (label, value) in enumerate(fields):
         center_x = x + width - 16 - (col_w * (i + 0.5))
         draw_text_center(c, label, center_x, line2_label_y,
                          size=10, color=COLOR_TEXT_GRAY)
         draw_text_center(c, value, center_x, line2_value_y,
                          size=13, color=COLOR_TEXT_DARK)
-
         if i < len(fields) - 1:
             sep_x = x + width - 16 - (col_w * (i + 1))
             draw_line(c, sep_x, card_y + 4, sep_x, card_y + 26,
                       color=COLOR_BORDER, width=0.3)
-
     return card_y - 8
 
 
@@ -272,17 +265,14 @@ def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
     header_y = y_top - height
     draw_rect(c, x, header_y, width, height, fill_color=COLOR_HEADER)
     draw_rect(c, x, header_y - 2.5, width, 2.5, fill_color=COLOR_GOLD)
-
     x_right = x + width
     positions = []
     for w in widths:
         positions.append(x_right - w / 2)
         x_right -= w
-
     for i, h in enumerate(headers):
         draw_text_center(c, h, positions[i], header_y + 8,
                          size=12, color=COLOR_TEXT_LIGHT)
-
     return header_y, positions
 
 
@@ -292,7 +282,6 @@ def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
 def generate_invoice_pdf(invoice_data, client_name, filename=None):
     register_font()
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
-
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_name = (client_name or "عميل").replace(' ', '_')
@@ -311,51 +300,8 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 
     current_y = draw_header(c, width, height, "فـاتــورة")
     current_y -= 6
-
     current_y = draw_unified_info_card(
         c, table_x, current_y, table_width, invoice_data, client_name)
-
-    notes_text = invoice_data.get('notes', '')
-    if notes_text:
-        notes = str(notes_text).strip()
-        if notes:
-            current_y -= 4
-            max_chars = 100
-            notes_lines = [notes[i:i+max_chars]
-                           for i in range(0, len(notes), max_chars)]
-
-            line_h = 15
-            notes_h = max(28, len(notes_lines) * line_h + 12)
-
-            if current_y - notes_h < 200:
-                draw_footer(c, width, print_datetime)
-                c.showPage()
-                current_y = draw_header(c, width, height, "فـاتــورة (تكملة)")
-                current_y -= 12
-
-            notes_y = current_y - notes_h
-            title_w = 68
-            body_w = table_width - title_w - 2
-
-            draw_rect(c, table_x + body_w + 2, notes_y,
-                      title_w, notes_h,
-                      fill_color=COLOR_GOLD, border_color=COLOR_GOLD,
-                      border_width=0.6)
-            draw_text_center(c, "ملاحظات",
-                             table_x + body_w + 2 + title_w / 2,
-                             notes_y + notes_h / 2 - 5,
-                             size=12, color=COLOR_HEADER)
-
-            draw_rect(c, table_x, notes_y, body_w, notes_h,
-                      fill_color='#FFF9E6',
-                      border_color=COLOR_GOLD, border_width=0.6)
-
-            for i, line in enumerate(notes_lines):
-                ly = notes_y + notes_h - 15 - (i * line_h)
-                draw_text_right(c, line, table_x + body_w - 12,
-                                ly, size=11, color=COLOR_TEXT_DARK)
-
-            current_y = notes_y - 6
 
     items = invoice_data.get('items', []) or []
     drivers = invoice_data.get('drivers', []) or []
@@ -395,7 +341,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             c.setLineWidth(0.8)
             c.rect(table_x, current_y, table_width,
                    table_top - current_y, fill=0, stroke=1)
-
             draw_footer(c, width, print_datetime)
             c.showPage()
             current_y = draw_header(c, width, height, "فـاتــورة (تكملة)")
@@ -408,7 +353,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 
         current_y -= row_h
         row_y = current_y
-
         bg = COLOR_BG if row_index % 2 == 0 else COLOR_CARD
         draw_rect(c, table_x, row_y, table_width, row_h, fill_color=bg)
         draw_line(c, table_x, row_y, table_x + table_width, row_y,
@@ -428,7 +372,33 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             draw_text_center(c, val, col_centers[i], row_y + 8,
                              size=12, color=color)
 
+    # صف السائقين
     if drivers:
+        drv_ratios = [0.52, 0.30, 0.18]
+        drv_widths = [table_width * r for r in drv_ratios]
+        drv_headers = ["نوع البضاعة", "اسم السائق", "رقم اللوحة"]
+
+        def draw_drivers_header(y_top):
+            hy = y_top - row_h
+            draw_rect(c, table_x, hy, table_width, row_h,
+                      fill_color=COLOR_GOLD)
+            draw_rect(c, table_x, hy - 2, table_width, 2,
+                      fill_color=COLOR_HEADER)
+            x_right = table_x + table_width
+            centers = []
+            for w in drv_widths:
+                centers.append(x_right - w / 2)
+                x_right -= w
+            for i, h in enumerate(drv_headers):
+                draw_text_center(c, h, centers[i], hy + 8,
+                                 size=12, color=COLOR_HEADER)
+            x_sep = table_x + table_width
+            for i in range(len(drv_widths) - 1):
+                x_sep -= drv_widths[i]
+                draw_line(c, x_sep, hy + 3, x_sep, hy + row_h - 3,
+                          color=COLOR_HEADER, width=0.8)
+            return hy, centers
+
         if current_y - row_h < 200:
             c.setStrokeColor(COLOR_BORDER)
             c.setLineWidth(0.8)
@@ -445,14 +415,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             current_y = header_y
             table_top = header_y + header_h
 
-        current_y -= row_h
-        sep_y = current_y
-
-        draw_rect(c, table_x, sep_y, table_width, row_h,
-                  fill_color=COLOR_GOLD)
-        draw_text_center(c, "السائقون والقواطر",
-                         table_x + table_width / 2, sep_y + 7,
-                         size=12, color=COLOR_HEADER)
+        current_y, drv_centers = draw_drivers_header(current_y)
 
         for idx_d, drv in enumerate(drivers):
             if current_y - row_h < 200:
@@ -470,14 +433,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
                     header_h)
                 current_y = header_y
                 table_top = header_y + header_h
-
-            current_y -= row_h
-            row_y = current_y
-
-            bg = COLOR_BG if idx_d % 2 == 0 else COLOR_CARD
-            draw_rect(c, table_x, row_y, table_width, row_h, fill_color=bg)
-            draw_line(c, table_x, row_y, table_x + table_width, row_y,
-                      color=COLOR_LINE, width=0.3)
+                current_y, drv_centers = draw_drivers_header(current_y)
 
             if isinstance(drv, dict):
                 d_name = drv.get('driver', '') or '—'
@@ -488,16 +444,21 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
                 d_plate = drv[1] if len(drv) > 1 else '—'
                 d_goods = drv[2] if len(drv) > 2 else '—'
 
-            details = "{} — {}".format(d_plate, d_goods)
-            row_data = ["", str(d_name), details, ""]
+            current_y -= row_h
+            row_y = current_y
+            bg = COLOR_BG if idx_d % 2 == 0 else COLOR_CARD
+            draw_rect(c, table_x, row_y, table_width, row_h, fill_color=bg)
+            draw_line(c, table_x, row_y, table_x + table_width, row_y,
+                      color=COLOR_LINE, width=0.3)
+            row_data = [str(d_goods), str(d_name), str(d_plate)]
             for i, val in enumerate(row_data):
-                draw_text_center(c, val, col_centers[i], row_y + 8,
+                draw_text_center(c, val, drv_centers[i], row_y + 8,
                                  size=12, color=COLOR_TEXT_DARK)
-
-    c.setStrokeColor(COLOR_BORDER)
-    c.setLineWidth(0.8)
-    c.rect(table_x, current_y, table_width,
-           table_top - current_y, fill=0, stroke=1)
+            x_sep = table_x + table_width
+            for i in range(len(drv_widths) - 1):
+                x_sep -= drv_widths[i]
+                draw_line(c, x_sep, row_y, x_sep, row_y + row_h,
+                          color=COLOR_BORDER, width=0.4)
 
     total = invoice_data.get('amount', 0) or 0
 
@@ -508,10 +469,8 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
         current_y -= 20
 
     current_y -= 10
-
     total_h = 42
     total_y = current_y - total_h
-
     draw_rect(c, table_x + 2, total_y - 2, table_width, total_h,
               fill_color=COLOR_LINE)
     draw_rect(c, table_x, total_y, table_width, total_h,
@@ -535,6 +494,41 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
                      table_x + table_width / 2, total_y + 15,
                      size=11, color=COLOR_GOLD_LIGHT)
 
+    notes_text = invoice_data.get('notes', '')
+    if notes_text:
+        notes = str(notes_text).strip()
+        if notes:
+            current_y = total_y - 8
+            max_chars = 100
+            notes_lines = [notes[i:i + max_chars]
+                           for i in range(0, len(notes), max_chars)]
+            line_h = 15
+            notes_h = max(28, len(notes_lines) * line_h + 12)
+            if current_y - notes_h < 60:
+                draw_footer(c, width, print_datetime)
+                c.showPage()
+                current_y = draw_header(c, width, height,
+                                        "فـاتــورة (تكملة الملاحظات)")
+                current_y -= 20
+            notes_y = current_y - notes_h
+            title_w = 68
+            body_w = table_width - title_w - 2
+            draw_rect(c, table_x + body_w + 2, notes_y,
+                      title_w, notes_h,
+                      fill_color=COLOR_GOLD, border_color=COLOR_GOLD,
+                      border_width=0.6)
+            draw_text_center(c, "ملاحظات",
+                             table_x + body_w + 2 + title_w / 2,
+                             notes_y + notes_h / 2 - 5,
+                             size=12, color=COLOR_HEADER)
+            draw_rect(c, table_x, notes_y, body_w, notes_h,
+                      fill_color='#FFF9E6',
+                      border_color=COLOR_GOLD, border_width=0.6)
+            for i, line in enumerate(notes_lines):
+                ly = notes_y + notes_h - 15 - (i * line_h)
+                draw_text_right(c, line, table_x + body_w - 12,
+                                ly, size=11, color=COLOR_TEXT_DARK)
+
     draw_footer(c, width, print_datetime)
     c.showPage()
     c.save()
@@ -547,7 +541,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 def generate_receipt_pdf(receipt_data, client_name, filename=None):
     register_font()
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
-
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_name = (client_name or "عميل").replace(' ', '_')
@@ -560,10 +553,8 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
 
     y = draw_header(c, width, height, "سـنـد قـبـض")
     y -= 15
-
     box_height = 155
     box_y = y - box_height
-
     draw_rect(c, 40, box_y, width - 80, box_height,
               fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
     draw_rect(c, width - 43, box_y, 3, box_height, fill_color=COLOR_GOLD)
@@ -574,22 +565,18 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
     draw_text_right(c, str(receipt_data.get('date', '') or '—'),
                     width - 110, box_y + box_height - 22,
                     size=13, color=COLOR_TEXT_DARK)
-
     draw_line(c, 55, box_y + box_height - 36,
               width - 55, box_y + box_height - 36,
               color=COLOR_BORDER, width=0.6)
-
     draw_text_right(c, "اسم العميل:",
                     width - 55, box_y + box_height - 66,
                     size=12, color=COLOR_TEXT_GRAY)
     draw_text_right(c, client_name,
                     width - 140, box_y + box_height - 66,
                     size=16, color=COLOR_TEXT_DARK)
-
     draw_line(c, 55, box_y + box_height - 86,
               width - 55, box_y + box_height - 86,
               color=COLOR_BORDER, width=0.6)
-
     if receipt_data.get('notes'):
         draw_text_right(c, "البيان:",
                         width - 55, box_y + 28,
@@ -600,11 +587,9 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
 
     amount = receipt_data.get('amount', 0) or 0
     amount_y = box_y - 35
-
     draw_rect(c, 40, amount_y, width - 80, 68,
               fill_color=COLOR_HEADER, border_color=COLOR_GOLD, border_width=1.5)
     draw_rect(c, 40, amount_y + 64, width - 80, 4, fill_color=COLOR_GOLD)
-
     draw_text_right(c, "المبلغ المستلم:",
                     width - 60, amount_y + 26,
                     size=14, color=COLOR_GOLD_LIGHT)
@@ -616,7 +601,6 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
     draw_text_center(c, "توقيع المستلم", 150, sig_y,
                      size=12, color=COLOR_TEXT_DARK)
     draw_line(c, 80, sig_y - 14, 220, sig_y - 14, color=COLOR_BORDER, width=1)
-
     draw_text_center(c, "توقيع أمين الصندوق", width - 150, sig_y,
                      size=12, color=COLOR_TEXT_DARK)
     draw_line(c, width - 220, sig_y - 14, width - 80, sig_y - 14,
@@ -629,7 +613,7 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
 
 
 # ========================================================
-#   3. كشف الحساب — دالة مساعدة للرأس
+#   عناصر مشتركة لكشوف الحساب
 # ========================================================
 def draw_statement_header_simple(c, width, height, title,
                                   client_name=None, period_text=None):
@@ -638,73 +622,66 @@ def draw_statement_header_simple(c, width, height, title,
               fill_color=COLOR_HEADER)
     draw_rect(c, 0, height - header_height - 2, width, 2,
               fill_color=COLOR_GOLD)
-
     draw_logo(c, width / 2, height - 29, size=17)
-
     draw_text_right(c, COMPANY_NAME_AR_LINE1,
                     width / 2 - 28, height - 22,
                     size=14, color=COLOR_TEXT_LIGHT)
     draw_text_right(c, COMPANY_NAME_AR_LINE2,
                     width / 2 - 28, height - 40,
                     size=10, color=COLOR_GOLD_LIGHT)
-
     draw_text_left(c, COMPANY_NAME_EN,
                    width / 2 + 28, height - 22,
                    size=12, color=COLOR_GOLD)
     draw_text_left(c, COMPANY_NAME_EN_SUB,
                    width / 2 + 28, height - 40,
                    size=9, color=COLOR_GOLD_LIGHT)
-
     draw_text_left(c, COMPANY_PHONE_SHORT,
-                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, "تاريخ الطباعة: " + datetime.now().strftime("%Y-%m-%d  %H:%M"),
-                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+                   45, height - 30, size=9, color=COLOR_GOLD_LIGHT)
 
     title_y = height - header_height - 2
     title_height = 32
-
     draw_rect(c, 0, title_y - title_height, width, title_height,
               fill_color=COLOR_CARD)
     draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
     draw_line(c, 0, title_y - title_height, width, title_y - title_height,
               color=COLOR_GOLD, width=1)
-
     draw_text_right(c, title, width - 45, title_y - 20,
                     size=17, color=COLOR_HEADER)
-
     if client_name:
         draw_text_right(c, "|  " + client_name,
                         width - 210, title_y - 20,
                         size=15, color=COLOR_GOLD)
-
     if period_text:
         draw_text_left(c, period_text, 45, title_y - 20,
                        size=11, color=COLOR_TEXT_GRAY)
-
     return title_y - title_height - 8
 
 
 def draw_statement_footer(c, width):
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
-
     draw_line(c, 30, 26, width - 30, 26, color=COLOR_GOLD, width=0.8)
-
     draw_text_right(c, COMPANY_NAME_AR,
                     width - 35, 13, size=9, color=COLOR_TEXT_GRAY)
-
     draw_text_center(c, COMPANY_PHONE,
                      width / 2, 13, size=9, color=COLOR_TEXT_GRAY)
-
     draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
                    35, 13, size=8, color=COLOR_TEXT_GRAY)
 
 
+def _safe_opening(opening):
+    """تحويل آمن لقيمة الرصيد الافتتاحي إلى float"""
+    try:
+        return float(opening) if opening is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # ========================================================
-#   3. كشف حساب عميل (مع الرصيد الافتتاحي)
+#   3. كشف حساب عميل
 # ========================================================
 def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                             balance, period_text=None, filename=None,
-                            opening=0, opening_year=None):
+                            opening=None, opening_year=None):
     register_font()
 
     if filename is None:
@@ -715,76 +692,62 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
     filename = filename.replace('/', '_').replace('\\', '_')
     filepath = os.path.join(PDF_FOLDER, filename)
 
-    c = canvas.Canvas(filepath, pagesize=landscape(A4))
-    width, height = landscape(A4)
+    c = canvas.Canvas(filepath, pagesize=A4)
+    width, height = A4
 
-    header_height = 58
-    draw_rect(c, 0, height - header_height, width, header_height,
-              fill_color=COLOR_HEADER)
-    draw_rect(c, 0, height - header_height - 2, width, 2,
-              fill_color=COLOR_GOLD)
+    # ✅ تجهيز الرصيد الافتتاحي
+    opening_val = _safe_opening(opening)
+    has_opening = abs(opening_val) > 0.001
 
-    draw_logo(c, width / 2, height - 29, size=17)
+    # ✅ إعادة ترتيب أعمدة كل صف ليطابق الترتيب الجديد:
+    #    القديم: (date, doc_no, stmt_no, center, desc, amount, type)
+    #    الجديد: (date, doc_no, type, stmt_no, center, desc, amount)
+    reordered_rows = []
+    for row in rows:
+        if len(row) >= 7:
+            date, doc_no, stmt_no, center, desc, amount, rtype = row[:7]
+            reordered_rows.append((date, doc_no, rtype, stmt_no,
+                                   center, desc, amount))
+        else:
+            reordered_rows.append(row)
+    rows = reordered_rows
 
-    draw_text_right(c, COMPANY_NAME_AR_LINE1,
-                    width / 2 - 28, height - 22,
-                    size=14, color=COLOR_TEXT_LIGHT)
-    draw_text_right(c, COMPANY_NAME_AR_LINE2,
-                    width / 2 - 28, height - 40,
-                    size=10, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, COMPANY_NAME_EN,
-                   width / 2 + 28, height - 22,
-                   size=12, color=COLOR_GOLD)
-    draw_text_left(c, COMPANY_NAME_EN_SUB,
-                   width / 2 + 28, height - 40,
-                   size=9, color=COLOR_GOLD_LIGHT)
+    # ✅ إدراج صف الرصيد الافتتاحي في أعلى الصفوف (بالترتيب الجديد)
+    if has_opening:
+        year_txt = str(opening_year) if opening_year else ""
+        opening_row = (
+            "—",                                      # date
+            "—",                                      # doc_no
+            "افتتاحي",                                # rtype    ← المركز 3
+            "—",                                      # stmt_no
+            "—",                                      # center
+            "رصيد افتتاحي (سنة {})".format(year_txt), # desc     ← المركز 6
+            "{:,.2f}".format(abs(opening_val)),       # amount   ← المركز 7
+        )
+        rows = [opening_row] + list(rows)
 
-    draw_text_left(c, COMPANY_PHONE_SHORT,
-                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, "تاريخ الطباعة: " + datetime.now().strftime("%Y-%m-%d  %H:%M"),
-                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
+    # ─── رأس الصفحة ───
+    y = draw_statement_header_simple(c, width, height, "كشف حساب عميل",
+                                     client_name=client_name,
+                                     period_text=period_text)
 
-    title_y = height - header_height - 2
-    title_height = 32
-
-    draw_rect(c, 0, title_y - title_height, width, title_height,
-              fill_color=COLOR_CARD)
-    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
-    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
-              color=COLOR_GOLD, width=1)
-
-    draw_text_right(c, "كشف حساب عميل",
-                    width - 45, title_y - 20,
-                    size=17, color=COLOR_HEADER)
-
-    if client_name:
-        draw_text_right(c, "|  " + client_name,
-                        width - 210, title_y - 20,
-                        size=15, color=COLOR_GOLD)
-
-    if period_text:
-        draw_text_left(c, period_text,
-                       45, title_y - 20,
-                       size=11, color=COLOR_TEXT_GRAY)
-
-    y = title_y - title_height - 8
-
+    # ─── الجدول ───
     table_x = 30
     table_width = width - 60
-    row_height = 26
     header_height = 30
 
+    # ✅ الترتيب الجديد: النوع في المركز الثالث (بجانب رقم المستند)
     col_widths = [
-        table_width * 0.095,
-        table_width * 0.130,
-        table_width * 0.085,
-        table_width * 0.150,
-        table_width * 0.320,
-        table_width * 0.120,
-        table_width * 0.100,
+        table_width * 0.13,  # التاريخ
+        table_width * 0.15,  # رقم المستند
+        table_width * 0.11,  # النوع          ← 🆕
+        table_width * 0.10,  # رقم البيان
+        table_width * 0.12,  # المركز
+        table_width * 0.27,  # التفاصيل
+        table_width * 0.12,  # المبلغ
     ]
-    headers = ["التاريخ", "رقم المستند", "رقم البيان",
-               "المركز", "التفاصيل", "المبلغ", "النوع"]
+    headers = ["التاريخ", "رقم المستند", "النوع",
+               "رقم البيان", "المركز", "التفاصيل", "المبلغ"]
 
     x_right = table_x + table_width
     col_positions = []
@@ -802,7 +765,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         for i, h in enumerate(headers):
             _, col_center, _ = col_positions[i]
             draw_text_center(c, h, col_center, header_y + 10,
-                             size=12, color=COLOR_TEXT_LIGHT)
+                             size=11, color=COLOR_TEXT_LIGHT)
         return header_y
 
     header_y = draw_table_header(y)
@@ -816,35 +779,17 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                                            period_text=period_text)
         return draw_table_header(hy)
 
-    # ══════════════════════════════════════════════
-    #   ✅ سطر الرصيد الافتتاحي
-    # ══════════════════════════════════════════════
-    if opening and abs(opening) > 0.001:
-        if current_y - row_height < 100:
-            header_y = new_page("كشف حساب (تكملة)")
-            current_y = header_y
-
-        current_y -= row_height
-        row_y = current_y
-
-        draw_rect(c, table_x, row_y, table_width, row_height,
-                  fill_color='#FFF9E6')
-        draw_line(c, table_x, row_y, table_x + table_width, row_y,
-                  color=COLOR_GOLD, width=0.8)
-
-        opening_values = [
-            "—", "—", "—", "—",
-            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
-            "{:,.2f}".format(opening),
-            "افتتاحي",
-        ]
-        for i, val in enumerate(opening_values):
-            _, col_center, _ = col_positions[i]
-            draw_text_center(c, str(val), col_center, row_y + 8,
-                             size=11, color=COLOR_GOLD)
-
-    # ─── صفوف الحركات ───
+    # ─── رسم الصفوف ───
     for idx, row in enumerate(rows):
+        is_opening_row = (has_opening and idx == 0)
+
+        # التفاصيل الآن في العمود 5 (بعد إعادة الترتيب)
+        details_text = row[5] if len(row) > 5 and row[5] else "—"
+        wrapped_lines = wrap_text(details_text, 'Amiri', 10,
+                                   col_widths[5] - 8)
+        line_height = 13
+        row_height = max(26, len(wrapped_lines) * line_height + 12)
+
         if current_y - row_height < 100:
             header_y = new_page("كشف حساب (تكملة)")
             current_y = header_y
@@ -852,34 +797,63 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         current_y -= row_height
         row_y = current_y
 
-        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        if is_opening_row:
+            bg = COLOR_GOLD_LIGHT
+        else:
+            bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
         draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
         draw_line(c, table_x, row_y, table_x + table_width, row_y,
                   color=COLOR_LINE, width=0.3)
 
+        # ─── رسم بقية الخلايا (بدون التفاصيل) ───
         for i, item in enumerate(row):
+            if i == 5:
+                continue  # التفاصيل تُرسم بشكل منفصل
+
             if item is None or item == "":
                 item = "—"
+
             _, col_center, _ = col_positions[i]
-            if i == 6:
+
+            # ✅ ألوان
+            if is_opening_row:
+                color = COLOR_GOLD
+            elif i == 2:  # النوع الآن في العمود 2
                 color = COLOR_GREEN if "سند" in str(item) else COLOR_RED
             else:
                 color = COLOR_TEXT_DARK
-            if i == 5 and isinstance(item, (int, float)):
-                item = "{:,.2f}".format(item)
-            draw_text_center(c, str(item), col_center, row_y + 8,
-                             size=11, color=color)
 
+            # ✅ المبلغ الآن في العمود 6
+            if i == 6 and isinstance(item, (int, float)):
+                item = "{:,.2f}".format(item)
+
+            text_y = row_y + (row_height / 2) - 4
+            draw_text_center(c, str(item), col_center, text_y,
+                             size=10, color=color)
+
+        # ─── التفاصيل في العمود 5 ───
+        _, details_col_center, details_w = col_positions[5]
+        details_x = details_col_center + (details_w / 2) - 4
+        start_y = row_y + row_height - 15
+
+        details_color = COLOR_GOLD if is_opening_row else COLOR_TEXT_DARK
+        for i, line in enumerate(wrapped_lines):
+            ly = start_y - (i * line_height)
+            draw_text_right(c, line, details_x, ly,
+                            size=10, color=details_color)
+
+    # ✅ إطار الجدول
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
 
-    current_y -= 12
+    current_y -= 15
 
-    if current_y - 60 < 50:
-        new_page("ملخص الحساب")
-        current_y = current_y - 15
+    # ─── ملخص ───
+    if current_y - 80 < 50:
+        header_y = new_page("ملخص الحساب")
+        current_y = header_y - 15
 
     summary_height = 58
     summary_y = current_y - summary_height
@@ -887,9 +861,10 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
     summary_width = width - 60
 
     draw_rect(c, summary_x, summary_y, summary_width, summary_height,
-              fill_color=COLOR_CARD, border_color=COLOR_GOLD, border_width=1.2)
-    draw_rect(c, summary_x + summary_width - 3, summary_y, 3, summary_height,
-              fill_color=COLOR_GOLD)
+              fill_color=COLOR_CARD, border_color=COLOR_GOLD,
+              border_width=1.2)
+    draw_rect(c, summary_x + summary_width - 3, summary_y, 3,
+              summary_height, fill_color=COLOR_GOLD)
 
     mid1 = summary_x + summary_width * 0.66
     mid2 = summary_x + summary_width * 0.33
@@ -899,20 +874,20 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_invoices),
                      summary_x + summary_width * 0.83, summary_y + 14,
-                     size=16, color=COLOR_TEXT_DARK)
+                     size=15, color=COLOR_TEXT_DARK)
 
     draw_text_center(c, "إجمالي السندات",
                      summary_x + summary_width * 0.50, summary_y + 38,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_receipts),
                      summary_x + summary_width * 0.50, summary_y + 14,
-                     size=16, color=COLOR_TEXT_DARK)
+                     size=15, color=COLOR_TEXT_DARK)
 
     if balance > 0:
-        status = "عليكم: {:,.2f} ريال".format(balance)
+        status = "عليكم: {:,.2f}".format(balance)
         status_color = COLOR_RED
     elif balance < 0:
-        status = "لكم: {:,.2f} ريال".format(abs(balance))
+        status = "لكم: {:,.2f}".format(abs(balance))
         status_color = COLOR_GREEN
     else:
         status = "الحساب متوازن"
@@ -923,7 +898,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, status,
                      summary_x + summary_width * 0.17, summary_y + 14,
-                     size=16, color=status_color)
+                     size=15, color=status_color)
 
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.5)
@@ -937,7 +912,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
 
 
 # ========================================================
-#   4. تقرير الأرصدة — 3 أقسام
+#   4. تقرير الأرصدة
 # ========================================================
 def generate_balances_pdf(report_data, filename=None):
     register_font()
@@ -958,9 +933,7 @@ def generate_balances_pdf(report_data, filename=None):
               fill_color=COLOR_HEADER)
     draw_rect(c, 0, height - header_height - 2, width, 2,
               fill_color=COLOR_GOLD)
-
     draw_logo(c, width / 2, height - 29, size=17)
-
     draw_text_right(c, COMPANY_NAME_AR_LINE1,
                     width / 2 - 28, height - 22,
                     size=14, color=COLOR_TEXT_LIGHT)
@@ -973,7 +946,6 @@ def generate_balances_pdf(report_data, filename=None):
     draw_text_left(c, COMPANY_NAME_EN_SUB,
                    width / 2 + 28, height - 40,
                    size=9, color=COLOR_GOLD_LIGHT)
-
     draw_text_left(c, COMPANY_PHONE_SHORT,
                    45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
     draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
@@ -1010,13 +982,11 @@ def generate_balances_pdf(report_data, filename=None):
 
     section_header_h = 38
     col_header_h = 28
-
     y_sec = y - section_header_h
 
     draw_rect(c, sec_clients_x, y_sec, section_w, section_header_h,
               fill_color=COLOR_HEADER)
-    draw_rect(c, sec_clients_x, y_sec - 2, section_w, 2,
-              fill_color=COLOR_GOLD)
+    draw_rect(c, sec_clients_x, y_sec - 2, section_w, 2, fill_color=COLOR_GOLD)
     draw_text_center(c, "العملاء",
                      sec_clients_x + section_w / 2, y_sec + 22,
                      size=14, color=COLOR_TEXT_LIGHT)
@@ -1026,8 +996,7 @@ def generate_balances_pdf(report_data, filename=None):
 
     draw_rect(c, sec_debtors_x, y_sec, section_w, section_header_h,
               fill_color=COLOR_HEADER)
-    draw_rect(c, sec_debtors_x, y_sec - 2, section_w, 2,
-              fill_color=COLOR_GOLD)
+    draw_rect(c, sec_debtors_x, y_sec - 2, section_w, 2, fill_color=COLOR_GOLD)
     draw_text_center(c, "المدينون لي",
                      sec_debtors_x + section_w / 2, y_sec + 22,
                      size=14, color=COLOR_TEXT_LIGHT)
@@ -1037,8 +1006,7 @@ def generate_balances_pdf(report_data, filename=None):
 
     draw_rect(c, sec_suppliers_x, y_sec, section_w, section_header_h,
               fill_color=COLOR_HEADER)
-    draw_rect(c, sec_suppliers_x, y_sec - 2, section_w, 2,
-              fill_color=COLOR_GOLD)
+    draw_rect(c, sec_suppliers_x, y_sec - 2, section_w, 2, fill_color=COLOR_GOLD)
     draw_text_center(c, "الموردون",
                      sec_suppliers_x + section_w / 2, y_sec + 22,
                      size=14, color=COLOR_TEXT_LIGHT)
@@ -1052,28 +1020,24 @@ def generate_balances_pdf(report_data, filename=None):
         x_name = x_section + section_w - name_w
         x_debit = x_name - debit_w
         x_credit = x_debit - credit_w
-
         draw_rect(c, x_name, y_col, name_w, col_header_h,
                   fill_color=COLOR_CARD, border_color=COLOR_BORDER,
                   border_width=0.6)
         draw_text_center(c, "الاسم",
                          x_name + name_w / 2, y_col + 9,
                          size=11, color=COLOR_HEADER)
-
         draw_rect(c, x_debit, y_col, debit_w, col_header_h,
                   fill_color='#E8F5E9', border_color=COLOR_BORDER,
                   border_width=0.6)
         draw_text_center(c, "مدين",
                          x_debit + debit_w / 2, y_col + 9,
                          size=11, color=COLOR_GREEN)
-
         draw_rect(c, x_credit, y_col, credit_w, col_header_h,
                   fill_color='#FFEBEE', border_color=COLOR_BORDER,
                   border_width=0.6)
         draw_text_center(c, "دائن",
                          x_credit + credit_w / 2, y_col + 9,
                          size=11, color=COLOR_RED)
-
         return x_name, x_debit, x_credit
 
     cols_clients = draw_sub_headers(sec_clients_x)
@@ -1091,14 +1055,12 @@ def generate_balances_pdf(report_data, filename=None):
     def draw_section_row(x_section, cols, name, bal, is_supplier, row_index):
         x_name, x_debit, x_credit = cols
         bg = COLOR_BG if row_index % 2 == 0 else COLOR_CARD
-
         draw_rect(c, x_name, y - row_h, name_w, row_h,
                   fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
         if name:
             draw_text_right(c, name,
                             x_name + name_w - 6, y - row_h + 9,
                             size=10, color=COLOR_TEXT_DARK)
-
         if bal is None or bal == 0:
             debit_val = 0
             credit_val = 0
@@ -1116,7 +1078,6 @@ def generate_balances_pdf(report_data, filename=None):
             else:
                 debit_val = abs(bal)
                 credit_val = 0
-
         draw_rect(c, x_debit, y - row_h, debit_w, row_h,
                   fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
         if debit_val > 0:
@@ -1126,7 +1087,6 @@ def generate_balances_pdf(report_data, filename=None):
                 v = str(debit_val)
             draw_text_center(c, v, x_debit + debit_w / 2, y - row_h + 9,
                              size=9, color=COLOR_GREEN)
-
         draw_rect(c, x_credit, y - row_h, credit_w, row_h,
                   fill_color=bg, border_color=COLOR_BORDER, border_width=0.5)
         if credit_val > 0:
@@ -1143,19 +1103,16 @@ def generate_balances_pdf(report_data, filename=None):
             draw_section_row(sec_clients_x, cols_clients, n, b, False, i)
         else:
             draw_section_row(sec_clients_x, cols_clients, None, 0, False, i)
-
         if i < len(report_data['debtors_debit']):
             n, b = report_data['debtors_debit'][i]
             draw_section_row(sec_debtors_x, cols_debtors, n, b, False, i)
         else:
             draw_section_row(sec_debtors_x, cols_debtors, None, 0, False, i)
-
         if i < len(report_data['suppliers_credit']):
             n, b = report_data['suppliers_credit'][i]
             draw_section_row(sec_suppliers_x, cols_suppliers, n, b, True, i)
         else:
             draw_section_row(sec_suppliers_x, cols_suppliers, None, 0, True, i)
-
         y -= row_h
 
     total_row_h = 32
@@ -1163,10 +1120,8 @@ def generate_balances_pdf(report_data, filename=None):
 
     def draw_section_total(x_section, cols, items, is_supplier):
         x_name, x_debit, x_credit = cols
-
         total_debit = 0
         total_credit = 0
-
         for _, bal in items:
             if bal is None or bal == 0:
                 continue
@@ -1180,15 +1135,12 @@ def generate_balances_pdf(report_data, filename=None):
                     total_credit += bal
                 else:
                     total_debit += abs(bal)
-
         bg = '#FFF9E6'
-
         draw_rect(c, x_name, y_total, name_w, total_row_h,
                   fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
         draw_text_center(c, "الإجمالي",
                          x_name + name_w / 2, y_total + 10,
                          size=11, color=COLOR_HEADER)
-
         draw_rect(c, x_debit, y_total, debit_w, total_row_h,
                   fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
         if total_debit > 0:
@@ -1198,7 +1150,6 @@ def generate_balances_pdf(report_data, filename=None):
                 v = str(total_debit)
             draw_text_center(c, v, x_debit + debit_w / 2, y_total + 10,
                              size=10, color=COLOR_GREEN)
-
         draw_rect(c, x_credit, y_total, credit_w, total_row_h,
                   fill_color=bg, border_color=COLOR_GOLD, border_width=0.8)
         if total_credit > 0:
@@ -1220,7 +1171,6 @@ def generate_balances_pdf(report_data, filename=None):
 
     summary_h = 75
     summary_y = y - summary_h
-
     if summary_y < 60:
         draw_footer(c, width, print_datetime)
         c.showPage()
@@ -1284,15 +1234,14 @@ def generate_balances_pdf(report_data, filename=None):
 
 
 # ========================================================
-#   5. كشف حساب مورد (مع الرصيد الافتتاحي)
+#   5. كشف حساب مورد
 # ========================================================
 def generate_supplier_statement_pdf(supplier_name, rows,
                                      total_expenses, total_payments,
                                      balance, period_text=None,
                                      filename=None,
-                                     opening=0, opening_year=None):
+                                     opening=None, opening_year=None):
     register_font()
-    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1302,71 +1251,42 @@ def generate_supplier_statement_pdf(supplier_name, rows,
     filename = filename.replace('/', '_').replace('\\', '_')
     filepath = os.path.join(PDF_FOLDER, filename)
 
-    c = canvas.Canvas(filepath, pagesize=landscape(A4))
-    width, height = landscape(A4)
+    c = canvas.Canvas(filepath, pagesize=A4)
+    width, height = A4
 
-    header_height = 58
-    draw_rect(c, 0, height - header_height, width, header_height,
-              fill_color=COLOR_HEADER)
-    draw_rect(c, 0, height - header_height - 2, width, 2,
-              fill_color=COLOR_GOLD)
+    # ✅ تجهيز الرصيد الافتتاحي
+    opening_val = _safe_opening(opening)
+    has_opening = abs(opening_val) > 0.001
 
-    draw_logo(c, width / 2, height - 29, size=17)
+    # ✅ إدراج صف الافتتاحي
+    #    ترتيب الأعمدة: [التاريخ, رقم المستند, النوع, البيان, مدين, دائن]
+    if has_opening:
+        year_txt = str(opening_year) if opening_year else ""
+        opening_row = (
+            "—",                                          # date
+            "—",                                          # doc_no
+            "افتتاحي",                                    # ttype
+            "رصيد افتتاحي (سنة {})".format(year_txt),     # desc
+            opening_val if opening_val > 0 else 0,        # debit
+            abs(opening_val) if opening_val < 0 else 0,   # credit
+        )
+        rows = [opening_row] + list(rows)
 
-    draw_text_right(c, COMPANY_NAME_AR_LINE1,
-                    width / 2 - 28, height - 22,
-                    size=14, color=COLOR_TEXT_LIGHT)
-    draw_text_right(c, COMPANY_NAME_AR_LINE2,
-                    width / 2 - 28, height - 40,
-                    size=10, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, COMPANY_NAME_EN,
-                   width / 2 + 28, height - 22,
-                   size=12, color=COLOR_GOLD)
-    draw_text_left(c, COMPANY_NAME_EN_SUB,
-                   width / 2 + 28, height - 40,
-                   size=9, color=COLOR_GOLD_LIGHT)
-
-    draw_text_left(c, COMPANY_PHONE_SHORT,
-                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
-                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
-
-    title_y = height - header_height - 2
-    title_height = 32
-    draw_rect(c, 0, title_y - title_height, width, title_height,
-              fill_color=COLOR_CARD)
-    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
-    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
-              color=COLOR_GOLD, width=1)
-
-    draw_text_right(c, "كشف حساب مورد",
-                    width - 45, title_y - 20,
-                    size=17, color=COLOR_HEADER)
-
-    if supplier_name:
-        draw_text_right(c, "|  " + supplier_name,
-                        width - 210, title_y - 20,
-                        size=15, color=COLOR_GOLD)
-
-    if period_text:
-        draw_text_left(c, period_text,
-                       45, title_y - 20,
-                       size=11, color=COLOR_TEXT_GRAY)
-
-    y = title_y - title_height - 8
+    y = draw_statement_header_simple(c, width, height, "كشف حساب مورد",
+                                     client_name=supplier_name,
+                                     period_text=period_text)
 
     table_x = 30
     table_width = width - 60
-    row_height = 26
     header_height = 30
 
     col_widths = [
-        table_width * 0.12,
-        table_width * 0.15,
-        table_width * 0.15,
-        table_width * 0.38,
-        table_width * 0.10,
-        table_width * 0.10,
+        table_width * 0.14,
+        table_width * 0.16,
+        table_width * 0.14,
+        table_width * 0.30,
+        table_width * 0.13,
+        table_width * 0.13,
     ]
     headers = ["التاريخ", "رقم المستند", "النوع",
                "البيان", "مدين (لك)", "دائن (عليك)"]
@@ -1387,7 +1307,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         for i, h in enumerate(headers):
             _, col_center, _ = col_positions[i]
             draw_text_center(c, h, col_center, header_y + 10,
-                             size=12, color=COLOR_TEXT_LIGHT)
+                             size=11, color=COLOR_TEXT_LIGHT)
         return header_y
 
     header_y = draw_table_header(y)
@@ -1402,42 +1322,15 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                                            period_text=period_text)
         return draw_table_header(hy)
 
-    # ══════════════════════════════════════════════
-    #   ✅ سطر الرصيد الافتتاحي
-    # ══════════════════════════════════════════════
-    if opening and abs(opening) > 0.001:
-        if current_y - row_height < 100:
-            header_y = new_page()
-            current_y = header_y
-
-        current_y -= row_height
-        row_y = current_y
-
-        draw_rect(c, table_x, row_y, table_width, row_height,
-                  fill_color='#FFF9E6')
-        draw_line(c, table_x, row_y, table_x + table_width, row_y,
-                  color=COLOR_GOLD, width=0.8)
-
-        if opening > 0:
-            debit_str = "—"
-            credit_str = "{:,.2f}".format(opening)
-        else:
-            debit_str = "{:,.2f}".format(abs(opening))
-            credit_str = "—"
-
-        opening_values = [
-            "—", "—", "افتتاحي",
-            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
-            debit_str,
-            credit_str,
-        ]
-        for i, val in enumerate(opening_values):
-            _, col_center, _ = col_positions[i]
-            draw_text_center(c, str(val), col_center, row_y + 8,
-                             size=11, color=COLOR_GOLD)
-
-    # ─── صفوف الحركات ───
     for idx, row in enumerate(rows):
+        is_opening_row = (has_opening and idx == 0)
+
+        date, doc_no, ttype, desc, debit, credit = row
+
+        wrapped_lines = wrap_text(desc, 'Amiri', 10, col_widths[3] - 8)
+        line_height = 13
+        row_height = max(26, len(wrapped_lines) * line_height + 12)
+
         if current_y - row_height < 100:
             header_y = new_page()
             current_y = header_y
@@ -1445,40 +1338,56 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         current_y -= row_height
         row_y = current_y
 
-        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        if is_opening_row:
+            bg = COLOR_GOLD_LIGHT
+        else:
+            bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
         draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
         draw_line(c, table_x, row_y, table_x + table_width, row_y,
                   color=COLOR_LINE, width=0.3)
 
-        date, doc_no, ttype, desc, debit, credit = row
         values = [
             str(date or '—'),
             str(doc_no or '—'),
             str(ttype or '—'),
-            str(desc or '—'),
+            None,
             "{:,.2f}".format(debit) if debit else "—",
             "{:,.2f}".format(credit) if credit else "—",
         ]
 
         for i, val in enumerate(values):
+            if i == 3:
+                continue
             _, col_center, _ = col_positions[i]
-            if i == 4 and debit:
+            if is_opening_row:
+                color = COLOR_GOLD
+            elif i == 4 and debit:
                 color = COLOR_RED
             elif i == 5 and credit:
                 color = COLOR_GREEN
             else:
                 color = COLOR_TEXT_DARK
-            draw_text_center(c, str(val), col_center, row_y + 8,
-                             size=11, color=color)
+            text_y = row_y + (row_height / 2) - 4
+            draw_text_center(c, str(val), col_center, text_y,
+                             size=10, color=color)
+
+        _, details_col_center, details_w = col_positions[3]
+        details_x = details_col_center + (details_w / 2) - 4
+        start_y = row_y + row_height - 15
+        details_color = COLOR_GOLD if is_opening_row else COLOR_TEXT_DARK
+        for i, line in enumerate(wrapped_lines):
+            ly = start_y - (i * line_height)
+            draw_text_right(c, line, details_x, ly,
+                            size=10, color=details_color)
 
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
 
-    current_y -= 12
+    current_y -= 15
 
-    if current_y - 60 < 50:
+    if current_y - 80 < 50:
         header_y = new_page()
         current_y = header_y - 15
 
@@ -1500,20 +1409,20 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_expenses),
                      summary_x + summary_width * 0.83, summary_y + 14,
-                     size=16, color=COLOR_RED)
+                     size=15, color=COLOR_RED)
 
     draw_text_center(c, "إجمالي المدفوع",
                      summary_x + summary_width * 0.50, summary_y + 38,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_payments),
                      summary_x + summary_width * 0.50, summary_y + 14,
-                     size=16, color=COLOR_GREEN)
+                     size=15, color=COLOR_GREEN)
 
     if balance > 0:
-        status = "عليك: {:,.2f} ريال".format(balance)
+        status = "عليك: {:,.2f}".format(balance)
         status_color = COLOR_RED
     elif balance < 0:
-        status = "لك: {:,.2f} ريال".format(abs(balance))
+        status = "لك: {:,.2f}".format(abs(balance))
         status_color = COLOR_GREEN
     else:
         status = "الحساب متوازن"
@@ -1524,7 +1433,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, status,
                      summary_x + summary_width * 0.17, summary_y + 14,
-                     size=16, color=status_color)
+                     size=15, color=status_color)
 
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.5)
@@ -1538,15 +1447,14 @@ def generate_supplier_statement_pdf(supplier_name, rows,
 
 
 # ========================================================
-#   6. كشف حساب مدين لي (مع الرصيد الافتتاحي)
+#   6. كشف حساب مدين لي
 # ========================================================
 def generate_debtor_statement_pdf(debtor_name, rows,
                                     total_debit, total_credit,
                                     balance, period_text=None,
                                     filename=None,
-                                    opening=0, opening_year=None):
+                                    opening=None, opening_year=None):
     register_font()
-    print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1556,71 +1464,42 @@ def generate_debtor_statement_pdf(debtor_name, rows,
     filename = filename.replace('/', '_').replace('\\', '_')
     filepath = os.path.join(PDF_FOLDER, filename)
 
-    c = canvas.Canvas(filepath, pagesize=landscape(A4))
-    width, height = landscape(A4)
+    c = canvas.Canvas(filepath, pagesize=A4)
+    width, height = A4
 
-    header_height = 58
-    draw_rect(c, 0, height - header_height, width, header_height,
-              fill_color=COLOR_HEADER)
-    draw_rect(c, 0, height - header_height - 2, width, 2,
-              fill_color=COLOR_GOLD)
+    # ✅ تجهيز الرصيد الافتتاحي
+    opening_val = _safe_opening(opening)
+    has_opening = abs(opening_val) > 0.001
 
-    draw_logo(c, width / 2, height - 29, size=17)
+    # ✅ إدراج صف الافتتاحي
+    #    ترتيب الأعمدة: [التاريخ, رقم المستند, النوع, البيان, مدين, دائن]
+    if has_opening:
+        year_txt = str(opening_year) if opening_year else ""
+        opening_row = (
+            "—",                                          # date
+            "—",                                          # doc_no
+            "افتتاحي",                                    # ttype
+            "رصيد افتتاحي (سنة {})".format(year_txt),     # desc
+            opening_val if opening_val > 0 else 0,        # debit (قرض)
+            abs(opening_val) if opening_val < 0 else 0,   # credit (سداد)
+        )
+        rows = [opening_row] + list(rows)
 
-    draw_text_right(c, COMPANY_NAME_AR_LINE1,
-                    width / 2 - 28, height - 22,
-                    size=14, color=COLOR_TEXT_LIGHT)
-    draw_text_right(c, COMPANY_NAME_AR_LINE2,
-                    width / 2 - 28, height - 40,
-                    size=10, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, COMPANY_NAME_EN,
-                   width / 2 + 28, height - 22,
-                   size=12, color=COLOR_GOLD)
-    draw_text_left(c, COMPANY_NAME_EN_SUB,
-                   width / 2 + 28, height - 40,
-                   size=9, color=COLOR_GOLD_LIGHT)
-
-    draw_text_left(c, COMPANY_PHONE_SHORT,
-                   45, height - 22, size=9, color=COLOR_GOLD_LIGHT)
-    draw_text_left(c, "تاريخ الطباعة: " + print_datetime,
-                   45, height - 40, size=9, color=COLOR_GOLD_LIGHT)
-
-    title_y = height - header_height - 2
-    title_height = 32
-    draw_rect(c, 0, title_y - title_height, width, title_height,
-              fill_color=COLOR_CARD)
-    draw_line(c, 0, title_y, width, title_y, color=COLOR_GOLD, width=1)
-    draw_line(c, 0, title_y - title_height, width, title_y - title_height,
-              color=COLOR_GOLD, width=1)
-
-    draw_text_right(c, "كشف حساب مدين لي",
-                    width - 45, title_y - 20,
-                    size=17, color=COLOR_HEADER)
-
-    if debtor_name:
-        draw_text_right(c, "|  " + debtor_name,
-                        width - 210, title_y - 20,
-                        size=15, color=COLOR_GOLD)
-
-    if period_text:
-        draw_text_left(c, period_text,
-                       45, title_y - 20,
-                       size=11, color=COLOR_TEXT_GRAY)
-
-    y = title_y - title_height - 8
+    y = draw_statement_header_simple(c, width, height, "كشف حساب مدين لي",
+                                     client_name=debtor_name,
+                                     period_text=period_text)
 
     table_x = 30
     table_width = width - 60
-    row_height = 26
     header_height = 30
 
     col_widths = [
-        table_width * 0.12,
-        table_width * 0.15,
-        table_width * 0.15,
-        table_width * 0.38,
-        table_width * 0.10,
-        table_width * 0.10,
+        table_width * 0.14,
+        table_width * 0.16,
+        table_width * 0.14,
+        table_width * 0.30,
+        table_width * 0.13,
+        table_width * 0.13,
     ]
     headers = ["التاريخ", "رقم المستند", "النوع",
                "البيان", "مدين (قرض)", "دائن (سداد)"]
@@ -1641,7 +1520,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
         for i, h in enumerate(headers):
             _, col_center, _ = col_positions[i]
             draw_text_center(c, h, col_center, header_y + 10,
-                             size=12, color=COLOR_TEXT_LIGHT)
+                             size=11, color=COLOR_TEXT_LIGHT)
         return header_y
 
     header_y = draw_table_header(y)
@@ -1656,42 +1535,15 @@ def generate_debtor_statement_pdf(debtor_name, rows,
                                            period_text=period_text)
         return draw_table_header(hy)
 
-    # ══════════════════════════════════════════════
-    #   ✅ سطر الرصيد الافتتاحي
-    # ══════════════════════════════════════════════
-    if opening and abs(opening) > 0.001:
-        if current_y - row_height < 100:
-            header_y = new_page()
-            current_y = header_y
-
-        current_y -= row_height
-        row_y = current_y
-
-        draw_rect(c, table_x, row_y, table_width, row_height,
-                  fill_color='#FFF9E6')
-        draw_line(c, table_x, row_y, table_x + table_width, row_y,
-                  color=COLOR_GOLD, width=0.8)
-
-        if opening > 0:
-            debit_str = "{:,.2f}".format(opening)
-            credit_str = "—"
-        else:
-            debit_str = "—"
-            credit_str = "{:,.2f}".format(abs(opening))
-
-        opening_values = [
-            "—", "—", "افتتاحي",
-            "رصيد افتتاحي (سنة {})".format(opening_year or ""),
-            debit_str,
-            credit_str,
-        ]
-        for i, val in enumerate(opening_values):
-            _, col_center, _ = col_positions[i]
-            draw_text_center(c, str(val), col_center, row_y + 8,
-                             size=11, color=COLOR_GOLD)
-
-    # ─── صفوف الحركات ───
     for idx, row in enumerate(rows):
+        is_opening_row = (has_opening and idx == 0)
+
+        date, doc_no, ttype, desc, debit, credit = row
+
+        wrapped_lines = wrap_text(desc, 'Amiri', 10, col_widths[3] - 8)
+        line_height = 13
+        row_height = max(26, len(wrapped_lines) * line_height + 12)
+
         if current_y - row_height < 100:
             header_y = new_page()
             current_y = header_y
@@ -1699,40 +1551,56 @@ def generate_debtor_statement_pdf(debtor_name, rows,
         current_y -= row_height
         row_y = current_y
 
-        bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
+        if is_opening_row:
+            bg = COLOR_GOLD_LIGHT
+        else:
+            bg = COLOR_BG if idx % 2 == 0 else COLOR_CARD
         draw_rect(c, table_x, row_y, table_width, row_height, fill_color=bg)
         draw_line(c, table_x, row_y, table_x + table_width, row_y,
                   color=COLOR_LINE, width=0.3)
 
-        date, doc_no, ttype, desc, debit, credit = row
         values = [
             str(date or '—'),
             str(doc_no or '—'),
             str(ttype or '—'),
-            str(desc or '—'),
+            None,
             "{:,.2f}".format(debit) if debit else "—",
             "{:,.2f}".format(credit) if credit else "—",
         ]
 
         for i, val in enumerate(values):
+            if i == 3:
+                continue
             _, col_center, _ = col_positions[i]
-            if i == 4 and debit:
+            if is_opening_row:
+                color = COLOR_GOLD
+            elif i == 4 and debit:
                 color = COLOR_RED
             elif i == 5 and credit:
                 color = COLOR_GREEN
             else:
                 color = COLOR_TEXT_DARK
-            draw_text_center(c, str(val), col_center, row_y + 8,
-                             size=11, color=color)
+            text_y = row_y + (row_height / 2) - 4
+            draw_text_center(c, str(val), col_center, text_y,
+                             size=10, color=color)
+
+        _, details_col_center, details_w = col_positions[3]
+        details_x = details_col_center + (details_w / 2) - 4
+        start_y = row_y + row_height - 15
+        details_color = COLOR_GOLD if is_opening_row else COLOR_TEXT_DARK
+        for i, line in enumerate(wrapped_lines):
+            ly = start_y - (i * line_height)
+            draw_text_right(c, line, details_x, ly,
+                            size=10, color=details_color)
 
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
 
-    current_y -= 12
+    current_y -= 15
 
-    if current_y - 60 < 50:
+    if current_y - 80 < 50:
         header_y = new_page()
         current_y = header_y - 15
 
@@ -1754,20 +1622,20 @@ def generate_debtor_statement_pdf(debtor_name, rows,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_debit),
                      summary_x + summary_width * 0.83, summary_y + 14,
-                     size=16, color=COLOR_RED)
+                     size=15, color=COLOR_RED)
 
     draw_text_center(c, "إجمالي السداد",
                      summary_x + summary_width * 0.50, summary_y + 38,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, "{:,.2f} ريال".format(total_credit),
                      summary_x + summary_width * 0.50, summary_y + 14,
-                     size=16, color=COLOR_GREEN)
+                     size=15, color=COLOR_GREEN)
 
     if balance > 0:
-        status = "مدين: {:,.2f} ريال".format(balance)
+        status = "مدين: {:,.2f}".format(balance)
         status_color = COLOR_RED
     elif balance < 0:
-        status = "دائن: {:,.2f} ريال".format(abs(balance))
+        status = "دائن: {:,.2f}".format(abs(balance))
         status_color = COLOR_GREEN
     else:
         status = "الحساب متوازن"
@@ -1778,7 +1646,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
                      size=11, color=COLOR_TEXT_GRAY)
     draw_text_center(c, status,
                      summary_x + summary_width * 0.17, summary_y + 14,
-                     size=16, color=status_color)
+                     size=15, color=status_color)
 
     c.setStrokeColor(COLOR_BORDER)
     c.setLineWidth(0.5)
