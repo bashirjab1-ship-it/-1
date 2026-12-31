@@ -50,7 +50,7 @@ jobs:
             print(f"[p4a-download] Fetching: {url}", flush=True)
             if filename:
                 os.makedirs(os.path.dirname(os.path.abspath(filename)), exist_ok=True)
-                if "https://reportlab.com" in url:
+                if "reportlab.com" in url:
                     print("[p4a-download] Redirecting reportlab to PyPI...", flush=True)
                     os.makedirs("/tmp/rl_pypi", exist_ok=True)
                     subprocess.run(["pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==4.0.9", "-d", "/tmp/rl_pypi"], check=True)
