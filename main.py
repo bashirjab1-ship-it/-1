@@ -44,20 +44,24 @@ CORE_TABLES = ("centers", "invoices", "clients", "receipts")
 
 # ═══════════════════════════════════════════════════
 #   قائمة الجداول المعروفة
+# 🔧 مرتبة تنازلياً حسب الطول لضمان المطابقة الصحيحة
 # ═══════════════════════════════════════════════════
-KNOWN_TABLES = [
-    "invoice_items",
-    "invoice_drivers",
-    "supplier_payments",
-    "debtor_transactions",
-    "clients",
-    "centers",
-    "invoices",
-    "receipts",
-    "suppliers",
-    "expenses",
-    "debtors",
-]
+KNOWN_TABLES = sorted(
+    [
+        "invoice_items",
+        "invoice_drivers",
+        "supplier_payments",
+        "debtor_transactions",
+        "clients",
+        "centers",
+        "invoices",
+        "receipts",
+        "suppliers",
+        "expenses",
+        "debtors",
+    ],
+    key=len, reverse=True
+)
 
 TABLE_LABELS = {
     "clients": "العملاء",
@@ -163,8 +167,15 @@ def _migrate_dates_once(db):
         s = str(s).strip().replace('/', '-').replace('.', '-')
         parts = s.split('-')
         if len(parts) == 3 and all(p.isdigit() for p in parts):
-            y, m, d = parts
-            return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+            # 🔧 التحقق من الطول لتمييز YYYY-MM-DD عن DD-MM-YYYY
+            if len(parts[0]) == 4:
+                y, m, d = parts
+            else:
+                d, m, y = parts
+            try:
+                return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+            except Exception:
+                return s
         return s
 
     conn = None
@@ -221,7 +232,7 @@ class AccountingApp(App):
         except Exception as e:
             print("⚠️ تعذر إنشاء مجلد التصدير:", e)
 
-        # تهيئة مبدئية آمنة على سطح المكتب أو قبل شاشة أندرويد
+        # تهيئة مبدئية آمنة على سطح المكتب (لا تلمس self.root)
         if platform != 'android':
             db_init(show_ui_errors=True)
 
@@ -245,6 +256,23 @@ class AccountingApp(App):
 
         sm.current = 'main'
         return sm
+
+    # 🔧 on_start أصبحت دالة عضو مستقلة (كانت خطأً داخل build)
+    def on_start(self):
+        import database as db
+
+        # على أندرويد نطلب الصلاحية أولاً قبل التهيئة
+        if platform == 'android' and not self._has_all_files_permission():
+            from kivy.clock import Clock
+            Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
+            return
+
+        ok = db_init(show_ui_errors=True)
+        print("📁 DB_PATH =", db.DB_PATH)
+        print("📁 موجود؟", os.path.exists(db.DB_PATH) if db.DB_PATH else False)
+
+        if ok and self.root:
+            self._route_start_screen()
 
     def _has_all_files_permission(self):
         if platform != 'android':
@@ -272,24 +300,6 @@ class AccountingApp(App):
             traceback.print_exc()
             print("خطأ طلب الصلاحية:", e)
 
-        def on_start(self):
-            import database as db
-            ok = db_init(show_ui_errors=True)
-            if ok:
-                self._route_start_screen()
-    
-            if platform == 'android' and not self._has_all_files_permission():
-                from kivy.clock import Clock
-                Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
-    
-
-        import database as db
-        ok = db_init(show_ui_errors=True)
-        print("📁 DB_PATH =", db.DB_PATH)
-        print("📁 موجود؟", os.path.exists(db.DB_PATH) if db.DB_PATH else False)
-        if ok:
-            self._route_start_screen()
-
     def on_resume(self):
         """عند العودة من شاشة الصلاحية أو الخلفية — نتحقق من الجداول وDB"""
         if platform != 'android':
@@ -304,7 +314,8 @@ class AccountingApp(App):
             if not db.DB_PATH or missing_core:
                 ok = db_init(show_ui_errors=True)
                 print("✅ DB_PATH بعد العودة =", db.DB_PATH)
-                if ok:
+                # 🔧 لا نوجّه إلا إذا كنا على شاشة البداية (لا نقاطع المستخدم)
+                if ok and self.root and self.root.current in ('', 'login', 'main'):
                     self._route_start_screen()
         except Exception as e:
             traceback.print_exc()
@@ -313,6 +324,9 @@ class AccountingApp(App):
 
     def _route_start_screen(self):
         """يوجّه إلى login أو main حسب تفعيل الدخول"""
+        # 🔧 حماية من self.root == None
+        if not self.root:
+            return
         try:
             import database as db
             if hasattr(db, "get_all_settings"):
@@ -544,18 +558,27 @@ class AccountingApp(App):
             if not common_cols:
                 return False, "لا توجد أعمدة متطابقة"
 
+            # 🔧 خرائط فهارس مسبقة (أسرع + أكثر أماناً)
+            col_indices = [header.index(col) for col in common_cols]
             placeholders = ','.join(['?'] * len(common_cols))
             cols = ','.join(common_cols)
+
+            # 🔧 INSERT OR REPLACE فقط إذا كان id موجوداً في الأعمدة
+            if 'id' in common_cols:
+                sql = f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({placeholders})"
+            else:
+                sql = f"INSERT INTO {table} ({cols}) VALUES ({placeholders})"
 
             inserted = 0
             failed = 0
             for row in rows:
                 try:
-                    values = [row[header.index(col)] for col in common_cols]
-                    c.execute(
-                        f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({placeholders})",
-                        values
-                    )
+                    # 🔧 حماية من الصفوف القصيرة
+                    values = [
+                        row[i] if i < len(row) else None
+                        for i in col_indices
+                    ]
+                    c.execute(sql, values)
                     inserted += 1
                 except Exception as e:
                     failed += 1
