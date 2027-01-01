@@ -35,58 +35,27 @@ jobs:
           libfreetype6-dev libjpeg-dev \
           libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & Dependencies
+    - name: Install Buildozer & p4a
       run: |
         pip install "pip==24.2" wheel "setuptools<71.0.0"
-        pip install buildozer "Cython>=0.29,<3.2"
+        pip install buildozer python-for-android "Cython>=0.29,<3.2"
 
-    - name: Patch pip, reportlab URL & skip broken patch
+    - name: Patch pip & use pure-python reportlab 4.2.5
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
-        import urllib.request, subprocess, os, shutil, glob, sys
-
-        # 1) إضافة --target تلقائياً لأي أمر pip يستخدم --platform و --dry-run
+        import sys
         if len(sys.argv) > 1 and "pip" in sys.argv[0]:
             if "--dry-run" in sys.argv and any(a.startswith("--platform") for a in sys.argv):
                 if not any(a.startswith("--target") or a == "-t" for a in sys.argv):
                     sys.argv.extend(["--target", "/tmp/p4a_dryrun"])
-
-        # 2) توجيه تحميل reportlab إلى PyPI واستخدام curl
-        _orig_urlretrieve = urllib.request.urlretrieve
-        def _curl_urlretrieve(url, filename=None, reporthook=None, data=None):
-            print(f"[p4a-download] Fetching: {url}", flush=True)
-            if filename:
-                os.makedirs(os.path.dirname(os.path.abspath(filename)), exist_ok=True)
-                if "reportlab.com" in url:
-                    print("[p4a-download] Redirecting reportlab 3.6.13 to PyPI...", flush=True)
-                    os.makedirs("/tmp/rl_pypi", exist_ok=True)
-                    subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==3.6.13", "-d", "/tmp/rl_pypi"], check=True)
-                    tar_file = glob.glob("/tmp/rl_pypi/reportlab-*.tar.gz")[0]
-                    shutil.copy(tar_file, filename)
-                    return (filename, {})
-                res = subprocess.run(["curl", "-fSL", "--retry", "3", "-A", "Mozilla/5.0", url, "-o", filename])
-                if res.returncode == 0 and os.path.exists(filename):
-                    return (filename, {})
-            return _orig_urlretrieve(url, filename, reporthook, data)
-        urllib.request.urlretrieve = _curl_urlretrieve
         EOF
-
-        # نسخ sitecustomize.py إلى كل مجلدات site-packages في النظام ليشمل hostpython3
         sudo cp "$SITE_PACKAGES/sitecustomize.py" /usr/lib/python3.*/sitecustomize.py 2>/dev/null || true
 
-        sudo mv /usr/bin/patch /usr/bin/patch.real
-        cat << 'EOF' | sudo tee /usr/bin/patch > /dev/null
-        #!/bin/bash
-        for arg in "$@"; do
-          if [[ "$arg" == *"reportlab"* ]]; then
-            echo "Skipping broken reportlab patch: $arg"
-            exit 0
-          fi
-        done
-        exec /usr/bin/patch.real "$@"
-        EOF
-        sudo chmod +x /usr/bin/patch
+        # حذف وصفة reportlab القديمة حتى يتم تثبيت reportlab 4.2.5 من PyPI كحزمة بايثون نقية
+        P4A_PATH=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
+        rm -rf "$P4A_PATH/recipes/reportlab"
+        sed -i "/\[app\]/a p4a.source_dir = $(dirname $P4A_PATH)" buildozer.spec
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
