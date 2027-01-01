@@ -6,10 +6,12 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
 version = 0.1
 
-requirements = python3==3.11.5,hostpython3==3.11.5,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer,pillow==10.2.0,reportlab==4.2.5
+requirements = python3,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer,pillow==10.2.0,reportlab==4.2.5
 
 orientation = portrait
-android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
+fullscreen = 0
+
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE
 android.api = 34
 android.minapi = 24
 android.ndk = 25b
@@ -26,3 +28,4 @@ p4a.branch = master
 
 [buildozer]
 log_level = 2
+warn_on_root = 1
