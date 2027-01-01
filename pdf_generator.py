@@ -305,7 +305,7 @@ def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
 def generate_invoice_pdf(invoice_data, client_name, filename=None):
     register_font()
     _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
-    ...
+    
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -566,8 +566,9 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 def generate_receipt_pdf(receipt_data, client_name, filename=None):
     register_font()
     
+    
     _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
-    ...
+    
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

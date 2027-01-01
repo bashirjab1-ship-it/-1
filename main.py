@@ -273,21 +273,24 @@ class AccountingApp(App):
 
     def on_start(self):
         import database as db
-
-        if platform == 'android' and not self._has_all_files_permission():
-            from kivy.clock import Clock
-            Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
-            return
-
+    
+        if platform == 'android':
+            try:
+                if not self._has_all_files_permission():
+                    from kivy.clock import Clock
+                    Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
+                    # لا نضع return هنا حتى يكمل التطبيق عمله بالمسار الاحتياطي
+            except Exception as e:
+                print("⚠️ خطأ في فحص الصلاحية:", e)
+    
         ok = db_init(show_ui_errors=True)
         print("📁 DB_PATH =", db.DB_PATH)
         print("📁 موجود؟", os.path.exists(db.DB_PATH) if db.DB_PATH else False)
-
+    
         if ok and self.root:
             self._route_start_screen()
         elif self.root:
             self.root.current = 'login'
-            print("⚠️ فشلت تهيئة قاعدة البيانات — توجيه إلى شاشة الدخول")
 
     def _has_all_files_permission(self):
         if platform != 'android':
