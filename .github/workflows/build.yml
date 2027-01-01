@@ -58,7 +58,7 @@ jobs:
         rm -rf /tmp/p4a_local/pythonforandroid/recipes/reportlab
         cat << 'EOF' > /tmp/p4a_local/setup.py
         from setuptools import setup, find_packages
-        install_reqs = []
+        install_reqs = ["wheel"]
         setup(name="python-for-android", version="2024.1.21", packages=find_packages(), install_requires=install_reqs)
         EOF
         sed -i "/\[app\]/a p4a.source_dir = /tmp/p4a_local" buildozer.spec
@@ -85,3 +85,4 @@ jobs:
       with:
         name: AlNabeel-Accounting-APK
         path: bin/*.apk
+
