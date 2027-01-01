@@ -1,5 +1,21 @@
 # -*- coding: utf-8 -*-
-import csv
+
+import csvimport sys
+import traceback
+
+def _global_excepthook(exctype, value, tb):
+    err_msg = "".join(traceback.format_exception(exctype, value, tb))
+    for path in ("/storage/emulated/0/Download/crash_log.txt", "/sdcard/Download/crash_log.txt"):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(err_msg)
+            break
+        except Exception:
+            pass
+    sys.__excepthook__(exctype, value, tb)
+
+sys.excepthook = _global_excepthook
+
 import os
 import re
 import sqlite3
