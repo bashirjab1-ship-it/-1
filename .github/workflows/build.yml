@@ -40,7 +40,7 @@ jobs:
         pip install "pip==24.2" wheel "setuptools<71.0.0"
         pip install buildozer python-for-android "Cython>=0.29,<3.2"
 
-    - name: Patch pip & use pure-python reportlab 4.2.5
+    - name: Patch pip & prepare local p4a without reportlab recipe
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
@@ -52,10 +52,16 @@ jobs:
         EOF
         sudo cp "$SITE_PACKAGES/sitecustomize.py" /usr/lib/python3.*/sitecustomize.py 2>/dev/null || true
 
-        # حذف وصفة reportlab القديمة حتى يتم تثبيت reportlab 4.2.5 من PyPI كحزمة بايثون نقية
+        # تجهيز مجلد p4a محلي متكامل مع setup.py وحذف وصفة reportlab القديمة
         P4A_PATH=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
-        rm -rf "$P4A_PATH/recipes/reportlab"
-        sed -i "/\[app\]/a p4a.source_dir = $(dirname $P4A_PATH)" buildozer.spec
+        mkdir -p /tmp/p4a_local
+        cp -r "$P4A_PATH" /tmp/p4a_local/
+        rm -rf /tmp/p4a_local/pythonforandroid/recipes/reportlab
+        cat << 'EOF' > /tmp/p4a_local/setup.py
+        from setuptools import setup, find_packages
+        setup(name="python-for-android", version="2024.1.21", packages=find_packages())
+        EOF
+        sed -i "/\[app\]/a p4a.source_dir = /tmp/p4a_local" buildozer.spec
 
     - name: Setup Pre-installed Android SDK & Link tools/bin
       run: |
