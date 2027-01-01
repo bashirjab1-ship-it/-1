@@ -13,6 +13,9 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.pagesizes import A4, landscape
 
 # ============ بيانات الشركة ============
+# في أعلى الملف — احذف الثوابت القديمة واستبدلها بـ:
+
+# قيم افتراضية احتياطية
 COMPANY_NAME_AR = "النبيل لخدمات الشحن والتخليص الجمركي"
 COMPANY_NAME_AR_SHORT = "النبيل للشحن والتخليص"
 COMPANY_NAME_AR_LINE1 = "النبيل لخدمات الشحن"
@@ -21,6 +24,26 @@ COMPANY_NAME_EN = "AL-NABEEL"
 COMPANY_NAME_EN_SUB = "Shipping & Customs Clearance"
 COMPANY_PHONE = "هاتف: 777400606  |  730200033"
 COMPANY_PHONE_SHORT = "777400606 | 730200033"
+
+
+def _refresh_company_data():
+    """يُحدّث المتغيرات العامة من قاعدة البيانات"""
+    global COMPANY_NAME_AR, COMPANY_NAME_AR_SHORT
+    global COMPANY_NAME_AR_LINE1, COMPANY_NAME_AR_LINE2
+    global COMPANY_NAME_EN, COMPANY_NAME_EN_SUB
+    global COMPANY_PHONE, COMPANY_PHONE_SHORT
+    try:
+        import database as db
+        COMPANY_NAME_AR = db.get_setting('company_name_ar', COMPANY_NAME_AR)
+        COMPANY_NAME_AR_SHORT = db.get_setting('company_name_ar_short', COMPANY_NAME_AR_SHORT)
+        COMPANY_NAME_AR_LINE1 = db.get_setting('company_name_ar_line1', COMPANY_NAME_AR_LINE1)
+        COMPANY_NAME_AR_LINE2 = db.get_setting('company_name_ar_line2', COMPANY_NAME_AR_LINE2)
+        COMPANY_NAME_EN = db.get_setting('company_name_en', COMPANY_NAME_EN)
+        COMPANY_NAME_EN_SUB = db.get_setting('company_name_en_sub', COMPANY_NAME_EN_SUB)
+        COMPANY_PHONE = db.get_setting('company_phone', COMPANY_PHONE)
+        COMPANY_PHONE_SHORT = db.get_setting('company_phone_short', COMPANY_PHONE_SHORT)
+    except Exception as e:
+        print("⚠️ تعذر تحديث بيانات الشركة:", e)
 
 # ============ مسار الخط ============
 from kivy.resources import resource_find
@@ -281,6 +304,8 @@ def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
 # ========================================================
 def generate_invoice_pdf(invoice_data, client_name, filename=None):
     register_font()
+    _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
+    ...
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -540,6 +565,9 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 # ========================================================
 def generate_receipt_pdf(receipt_data, client_name, filename=None):
     register_font()
+    
+    _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
+    ...
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -683,6 +711,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                             balance, period_text=None, filename=None,
                             opening=None, opening_year=None):
     register_font()
+    _refresh_company_data()
 
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -916,6 +945,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
 # ========================================================
 def generate_balances_pdf(report_data, filename=None):
     register_font()
+    _refresh_company_data()
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
     if filename is None:
@@ -1242,6 +1272,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                                      filename=None,
                                      opening=None, opening_year=None):
     register_font()
+    _refresh_company_data()
 
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1455,6 +1486,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
                                     filename=None,
                                     opening=None, opening_year=None):
     register_font()
+    _refresh_company_data()
 
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

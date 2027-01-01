@@ -2,53 +2,106 @@
 import sqlite3
 import os
 import datetime
+from datetime import datetime as _dt
 from kivy.utils import platform
 
-DB_FOLDER = None
-DB_PATH = None
+# ═══════════════════════════════════════════════════════════
+#   مسار قاعدة البيانات
+# ═══════════════════════════════════════════════════════════
+DB_FOLDER = "/storage/emulated/0/AccountingApp"
+DB_PATH = os.path.join(DB_FOLDER, "accounting_app.db")
+
+_DB_INITIALIZED = False
+
+
+def _try_make_writable(folder):
+    """يتحقق فعلياً من إمكانية الكتابة في المجلد (وليس فقط إنشاؤه)"""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        test_file = os.path.join(folder, ".write_test_tmp")
+        with open(test_file, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(test_file)
+        return True
+    except Exception as e:
+        print(f"⚠️ لا يمكن الكتابة في {folder}: {e}")
+        return False
+
+
+def _get_fallback_folder():
+    """يعيد مسار احتياطي آمن حسب البيئة"""
+    if platform == 'android':
+        # 1) التخزين الخارجي الخاص بالتطبيق (لا يحتاج صلاحيات)
+        try:
+            from android import mActivity
+            ext_dir = mActivity.getExternalFilesDir(None)
+            if ext_dir is not None:
+                return os.path.join(ext_dir.getAbsolutePath(), "AccountingApp")
+        except Exception as e:
+            print("⚠️ getExternalFilesDir فشل:", e)
+
+        # 2) التخزين الداخلي الخاص بالتطبيق
+        try:
+            from android import mActivity
+            app_files = mActivity.getFilesDir().getAbsolutePath()
+            return os.path.join(app_files, "AccountingApp")
+        except Exception as e:
+            print("⚠️ getFilesDir فشل:", e)
+
+        # 3) مسار الطوارئ
+        return os.path.join(os.getcwd(), "AccountingApp")
+    else:
+        return os.path.dirname(os.path.abspath(__file__))
 
 
 def _init_paths():
-    global DB_FOLDER, DB_PATH
-    if DB_PATH:
+    """تهيئة المسار مرة واحدة — يجرّب المسار المطلوب ثم الاحتياطي"""
+    global DB_FOLDER, DB_PATH, _DB_INITIALIZED
+    if _DB_INITIALIZED:
         return
 
-    if platform == 'android':
-        # ✅ في APK: استخدم مجلد التطبيق الخاص (مضمون وقابل للكتابة)
-        try:
-            from android import mActivity
-            app_files_dir = mActivity.getFilesDir().getAbsolutePath()
-            DB_FOLDER = os.path.join(app_files_dir, "AccountingApp")
-            print("📁 APK: استخدام مجلد التطبيق الخاص:", DB_FOLDER)
-        except Exception:
-            # Pydroid أو بيئة أخرى: استخدم المسار الخارجي
-            preferred = "/storage/emulated/0/AccountingApp"
-            try:
-                os.makedirs(preferred, exist_ok=True)
-                DB_FOLDER = preferred
-                print("📁 Pydroid: استخدام المسار الخارجي:", DB_FOLDER)
-            except Exception:
-                DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
-    else:
-        DB_FOLDER = os.path.dirname(os.path.abspath(__file__))
+    preferred = "/storage/emulated/0/AccountingApp"
 
-    try:
-        os.makedirs(DB_FOLDER, exist_ok=True)
-    except Exception as e:
-        print("⚠️ تعذر إنشاء المجلد:", e)
-        DB_FOLDER = "."
+    if _try_make_writable(preferred):
+        DB_FOLDER = preferred
+        print("✅ استخدام المسار المطلوب:", DB_FOLDER)
+    else:
+        print("⚠️ المسار المطلوب غير قابل للكتابة — استخدام احتياطي")
+        fallback = _get_fallback_folder()
+        if _try_make_writable(fallback):
+            DB_FOLDER = fallback
+            print("✅ استخدام المسار الاحتياطي:", DB_FOLDER)
+        else:
+            DB_FOLDER = os.path.join(os.getcwd(), "AccountingApp")
+            os.makedirs(DB_FOLDER, exist_ok=True)
+            print("⚠️ استخدام مسار الطوارئ:", DB_FOLDER)
 
     DB_PATH = os.path.join(DB_FOLDER, "accounting_app.db")
+    _DB_INITIALIZED = True
+
     print("📁 DB_PATH =", DB_PATH)
     print("📁 موجود؟", os.path.exists(DB_PATH))
+
+
 def db_conn():
+    """يفتح اتصالاً بقاعدة البيانات — يهيّئ المسار تلقائياً"""
     _init_paths()
     try:
-        return sqlite3.connect(DB_PATH)
+        return sqlite3.connect(DB_PATH, timeout=30)
     except Exception as e:
-        print("⚠️ خطأ اتصال DB:", e)
-        return sqlite3.connect("accounting_app.db")
-# ⚠️ لا تكرر تعريف db_conn هنا!
+        print(f"❌ خطأ اتصال DB ({DB_PATH}): {e}")
+        # احتياطي فقط إذا كان الملف نفسه غير موجود (وليس تالفاً/مقفلاً)
+        if not os.path.exists(DB_PATH):
+            fallback = os.path.join(_get_fallback_folder(), "accounting_app.db")
+            os.makedirs(os.path.dirname(fallback), exist_ok=True)
+            print(f"⚠️ استخدام احتياطي: {fallback}")
+            return sqlite3.connect(fallback, timeout=30)
+        raise
+
+
+# ═══════════════════════════════════════════════════════════
+#   للاستيراد الخارجي (متوافق مع الكود القديم)
+
 def _normalize_date_for_query(d):
     """يطبّع تاريخ للمقارنة في SQL"""
     if not d:

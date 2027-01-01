@@ -37,14 +37,14 @@ from fiscal_year_module import FiscalYearScreen
 from login_screen import LoginScreen
 from company_settings_screen import CompanySettingsScreen
 
-# ✅ مجلد التصدير الموحد
-EXPORT_DIR = "/storage/emulated/0/الفواتير/تصدير_CSV"
+# ✅ مجلد التصدير — يُشتق تلقائياً من مجلد قاعدة البيانات
+EXPORT_DIR = None
 
 CORE_TABLES = ("centers", "invoices", "clients", "receipts")
 
 # ═══════════════════════════════════════════════════
 #   قائمة الجداول المعروفة
-# 🔧 مرتبة تنازلياً حسب الطول لضمان المطابقة الصحيحة
+#   مرتبة تنازلياً حسب الطول لضمان المطابقة الصحيحة
 # ═══════════════════════════════════════════════════
 KNOWN_TABLES = sorted(
     [
@@ -76,6 +76,21 @@ TABLE_LABELS = {
     "debtor_transactions": "حركات_المدينين",
     "supplier_payments": "سندات_دفع_الموردين",
 }
+
+
+def _get_export_dir():
+    """يعيد مجلد التصدير بجانب قاعدة البيانات (يشتق المسار تلقائياً)"""
+    global EXPORT_DIR
+    if EXPORT_DIR:
+        return EXPORT_DIR
+    try:
+        import database as db
+        db._init_paths()
+        EXPORT_DIR = os.path.join(db.DB_FOLDER, "تصدير_CSV")
+    except Exception as e:
+        print("⚠️ تعذر تحديد مجلد التصدير:", e)
+        EXPORT_DIR = "/storage/emulated/0/AccountingApp/تصدير_CSV"
+    return EXPORT_DIR
 
 
 def _extract_table_from_filename(filename):
@@ -167,7 +182,6 @@ def _migrate_dates_once(db):
         s = str(s).strip().replace('/', '-').replace('.', '-')
         parts = s.split('-')
         if len(parts) == 3 and all(p.isdigit() for p in parts):
-            # 🔧 التحقق من الطول لتمييز YYYY-MM-DD عن DD-MM-YYYY
             if len(parts[0]) == 4:
                 y, m, d = parts
             else:
@@ -228,11 +242,11 @@ class AccountingApp(App):
             resource_add_path(os.path.join(os.path.dirname(__file__), 'PDFs'))
 
         try:
-            os.makedirs(EXPORT_DIR, exist_ok=True)
+            export_dir = _get_export_dir()
+            os.makedirs(export_dir, exist_ok=True)
         except Exception as e:
             print("⚠️ تعذر إنشاء مجلد التصدير:", e)
 
-        # تهيئة مبدئية آمنة على سطح المكتب (لا تلمس self.root)
         if platform != 'android':
             db_init(show_ui_errors=True)
 
@@ -257,11 +271,9 @@ class AccountingApp(App):
         sm.current = 'main'
         return sm
 
-    # 🔧 on_start أصبحت دالة عضو مستقلة (كانت خطأً داخل build)
     def on_start(self):
         import database as db
 
-        # على أندرويد نطلب الصلاحية أولاً قبل التهيئة
         if platform == 'android' and not self._has_all_files_permission():
             from kivy.clock import Clock
             Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
@@ -273,6 +285,9 @@ class AccountingApp(App):
 
         if ok and self.root:
             self._route_start_screen()
+        elif self.root:
+            self.root.current = 'login'
+            print("⚠️ فشلت تهيئة قاعدة البيانات — توجيه إلى شاشة الدخول")
 
     def _has_all_files_permission(self):
         if platform != 'android':
@@ -309,12 +324,13 @@ class AccountingApp(App):
 
         import database as db
         try:
+            # إعادة الفحص لضمان استخدام المسار الصحيح بعد منح الصلاحية
+            db._DB_INITIALIZED = False
             tables = _get_existing_tables(db) if db.DB_PATH else set()
             missing_core = [t for t in CORE_TABLES if t not in tables]
             if not db.DB_PATH or missing_core:
                 ok = db_init(show_ui_errors=True)
                 print("✅ DB_PATH بعد العودة =", db.DB_PATH)
-                # 🔧 لا نوجّه إلا إذا كنا على شاشة البداية (لا نقاطع المستخدم)
                 if ok and self.root and self.root.current in ('', 'login', 'main'):
                     self._route_start_screen()
         except Exception as e:
@@ -324,7 +340,6 @@ class AccountingApp(App):
 
     def _route_start_screen(self):
         """يوجّه إلى login أو main حسب تفعيل الدخول"""
-        # 🔧 حماية من self.root == None
         if not self.root:
             return
         try:
@@ -341,13 +356,13 @@ class AccountingApp(App):
             print("⚠️ توجيه الشاشة:", e)
 
     # ═══════════════════════════════════════════════════
-    #   تصدير CSV
+    #   تصدير CSV (من قاعدة البيانات إلى المجلد الموحد)
     # ═══════════════════════════════════════════════════
     def export_csv(self, *args):
-        """تصدير جميع الجداول إلى مجلد الفواتير"""
-        from database import db_conn
+        """تصدير جميع الجداول إلى مجلد قاعدة البيانات"""
+        from database import db_conn, DB_PATH
 
-        export_dir = EXPORT_DIR
+        export_dir = _get_export_dir()
         try:
             os.makedirs(export_dir, exist_ok=True)
         except Exception:
@@ -403,6 +418,7 @@ class AccountingApp(App):
                 removed = self._cleanup_old_csv(export_dir)
 
             msg = ar("تم التصدير إلى:") + "\n" + export_dir + "\n\n"
+            msg += ar("من قاعدة البيانات:") + "\n" + str(DB_PATH) + "\n\n"
             msg += "\n".join(ar(x) for x in exported)
             if removed:
                 msg += "\n\n" + ar("🧹 حُذفت النسخ القديمة:") + f" {removed}"
@@ -487,7 +503,7 @@ class AccountingApp(App):
     # ═══════════════════════════════════════════════════
     def import_csv(self, *args):
         """استيراد أحدث نسخة من كل جدول في مجلد التصدير مباشرةً"""
-        export_dir = EXPORT_DIR
+        export_dir = _get_export_dir()
         if not os.path.exists(export_dir):
             _show_error_popup("خطأ", "مجلد التصدير غير موجود:\n" + export_dir)
             return
@@ -558,12 +574,10 @@ class AccountingApp(App):
             if not common_cols:
                 return False, "لا توجد أعمدة متطابقة"
 
-            # 🔧 خرائط فهارس مسبقة (أسرع + أكثر أماناً)
             col_indices = [header.index(col) for col in common_cols]
             placeholders = ','.join(['?'] * len(common_cols))
             cols = ','.join(common_cols)
 
-            # 🔧 INSERT OR REPLACE فقط إذا كان id موجوداً في الأعمدة
             if 'id' in common_cols:
                 sql = f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({placeholders})"
             else:
@@ -573,7 +587,6 @@ class AccountingApp(App):
             failed = 0
             for row in rows:
                 try:
-                    # 🔧 حماية من الصفوف القصيرة
                     values = [
                         row[i] if i < len(row) else None
                         for i in col_indices
@@ -617,7 +630,7 @@ class AccountingApp(App):
             def _shape_ar(text):
                 return str(text) if text else ""
 
-        start_dir = EXPORT_DIR
+        start_dir = _get_export_dir()
         if not os.path.exists(start_dir):
             start_dir = "/storage/emulated/0/Download"
         if not os.path.exists(start_dir):
