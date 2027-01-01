@@ -35,16 +35,24 @@ jobs:
           libfreetype6-dev libjpeg-dev \
           libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & Dependencies (with compatible pip 24.2)
+    - name: Install Buildozer & Dependencies
       run: |
         pip install "pip==24.2" wheel "setuptools<71.0.0"
         pip install buildozer "Cython>=0.29,<3.2"
 
-    - name: Redirect reportlab & skip broken reportlab patch
+    - name: Patch pip, reportlab URL & skip broken patch
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
-        import urllib.request, subprocess, os, shutil, glob
+        import urllib.request, subprocess, os, shutil, glob, sys
+
+        # 1) إضافة --target تلقائياً لأي أمر pip يستخدم --platform و --dry-run
+        if len(sys.argv) > 1 and "pip" in sys.argv[0]:
+            if "--dry-run" in sys.argv and any(a.startswith("--platform") for a in sys.argv):
+                if not any(a.startswith("--target") or a == "-t" for a in sys.argv):
+                    sys.argv.extend(["--target", "/tmp/p4a_dryrun"])
+
+        # 2) توجيه تحميل reportlab إلى PyPI واستخدام curl
         _orig_urlretrieve = urllib.request.urlretrieve
         def _curl_urlretrieve(url, filename=None, reporthook=None, data=None):
             print(f"[p4a-download] Fetching: {url}", flush=True)
@@ -53,7 +61,7 @@ jobs:
                 if "reportlab.com" in url:
                     print("[p4a-download] Redirecting reportlab 3.6.13 to PyPI...", flush=True)
                     os.makedirs("/tmp/rl_pypi", exist_ok=True)
-                    subprocess.run(["pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==3.6.13", "-d", "/tmp/rl_pypi"], check=True)
+                    subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--no-binary", ":all:", "reportlab==3.6.13", "-d", "/tmp/rl_pypi"], check=True)
                     tar_file = glob.glob("/tmp/rl_pypi/reportlab-*.tar.gz")[0]
                     shutil.copy(tar_file, filename)
                     return (filename, {})
@@ -63,6 +71,9 @@ jobs:
             return _orig_urlretrieve(url, filename, reporthook, data)
         urllib.request.urlretrieve = _curl_urlretrieve
         EOF
+
+        # نسخ sitecustomize.py إلى كل مجلدات site-packages في النظام ليشمل hostpython3
+        sudo cp "$SITE_PACKAGES/sitecustomize.py" /usr/lib/python3.*/sitecustomize.py 2>/dev/null || true
 
         sudo mv /usr/bin/patch /usr/bin/patch.real
         cat << 'EOF' | sudo tee /usr/bin/patch > /dev/null
@@ -91,6 +102,7 @@ jobs:
         yes | buildozer android debug
       env:
         ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        PIP_BREAK_SYSTEM_PACKAGES: "1"
         ACTIONS_STEP_DEBUG: true
 
     - name: Upload APK artifact
