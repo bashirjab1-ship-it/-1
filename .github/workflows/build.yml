@@ -10,90 +10,54 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-    - name: Set up Java 17
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: '17'
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          git zip unzip curl wget openjdk-17-jdk \
-          autoconf libtool pkg-config \
-          zlib1g-dev libncurses5-dev libncursesw5-dev \
-          libtinfo5 cmake libffi-dev libssl-dev libltdl-dev \
-          libfreetype6-dev libjpeg-dev \
-          libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git zip unzip curl wget openjdk-17-jdk \
+            autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev \
+            libtinfo5 cmake libffi-dev libssl-dev libltdl-dev \
+            libfreetype6-dev libjpeg-dev \
+            libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-    - name: Install Buildozer & p4a
-      run: |
-        pip install "pip==24.2" wheel "setuptools<71.0.0"
-        pip install buildozer python-for-android "Cython>=0.29,<3.2"
+      - name: Install Buildozer & Cython
+        run: |
+          python -m pip install --upgrade pip==24.2 wheel "setuptools<71.0.0"
+          pip install buildozer cython==0.29.36
 
-    - name: Patch pip & prepare local p4a (no-isolation + wheel + pure reportlab)
-      run: |
-        SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
-        cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
-        import sys
-        if len(sys.argv) > 1 and "pip" in sys.argv[0]:
-            if "--dry-run" in sys.argv and any(a.startswith("--platform") for a in sys.argv):
-                if not any(a.startswith("--target") or a == "-t" for a in sys.argv):
-                    sys.argv.extend(["--target", "/tmp/p4a_dryrun"])
-        EOF
+      - name: Setup Android SDK links
+        run: |
+          mkdir -p ~/.buildozer/android/platform
+          ln -sfn /usr/local/lib/android/sdk ~/.buildozer/android/platform/android-sdk
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "build-tools;34.0.0" "platforms;android-34"
 
-        P4A_PATH=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
-        mkdir -p /tmp/p4a_local
-        cp -r "$P4A_PATH" /tmp/p4a_local/
-        rm -rf /tmp/p4a_local/pythonforandroid/recipes/reportlab
+      - name: Build APK
+        env:
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          buildozer android debug
+          ls -lh bin/*.apk
 
-        # 1) إضافة wheel إلى أدوات hostpython3
-        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i "s/'pip', 'setuptools'/'pip', 'setuptools', 'wheel'/g" {} +
-        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i 's/"pip", "setuptools"/"pip", "setuptools", "wheel"/g' {} +
-
-        # 2) حقن --no-isolation مع --skip-dependency-check لكل عمليات بناء wheel
-        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i "s/'--wheel'/'--wheel', '--no-isolation', '--skip-dependency-check'/g" {} +
-        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i 's/"--wheel"/"--wheel", "--no-isolation", "--skip-dependency-check"/g' {} +
-
-        cat << 'EOF' > /tmp/p4a_local/setup.py
-        from setuptools import setup, find_packages
-        install_reqs = ["wheel", "Cython<3.2"]
-        setup(name="python-for-android", version="2024.1.21", packages=find_packages(), install_requires=install_reqs)
-        EOF
-        sed -i "/\[app\]/a p4a.source_dir = /tmp/p4a_local" buildozer.spec
-
-    - name: Setup Pre-installed Android SDK & Link tools/bin
-      run: |
-        mkdir -p ~/.buildozer/android/platform
-        ln -sfn /usr/local/lib/android/sdk ~/.buildozer/android/platform/android-sdk
-        sudo mkdir -p /usr/local/lib/android/sdk/tools/bin
-        sudo ln -sfn /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager /usr/local/lib/android/sdk/tools/bin/sdkmanager
-        sudo ln -sfn /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager /usr/local/lib/android/sdk/tools/bin/avdmanager
-        yes | /usr/local/lib/android/sdk/tools/bin/sdkmanager "build-tools;34.0.0" "platforms;android-34"
-
-    - name: Build APK
-      run: |
-        yes | buildozer android debug
-      env:
-        ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-        PIP_BREAK_SYSTEM_PACKAGES: "1"
-        ACTIONS_STEP_DEBUG: true
-
-    - name: Upload APK artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: AlNabeel-Accounting-APK
-        path: bin/*.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlNabeel-Accounting-APK
+          path: bin/*.apk
+          if-no-files-found: error
