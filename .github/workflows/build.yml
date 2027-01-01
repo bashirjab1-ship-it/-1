@@ -40,28 +40,28 @@ jobs:
         pip install "pip==24.2" wheel "setuptools<71.0.0"
         pip install buildozer python-for-android "Cython>=0.29,<3.2"
 
-    - name: Patch pip, build isolation & prepare local p4a
+    - name: Patch pip & prepare local p4a (no-isolation + pure reportlab)
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
         import sys
-        # 1) إصلاح خيار --platform مع --dry-run في pip
         if len(sys.argv) > 1 and "pip" in sys.argv[0]:
             if "--dry-run" in sys.argv and any(a.startswith("--platform") for a in sys.argv):
                 if not any(a.startswith("--target") or a == "-t" for a in sys.argv):
                     sys.argv.extend(["--target", "/tmp/p4a_dryrun"])
-
-        # 2) تعطيل العزل في python -m build لتوفير Cython لكل الحزم
-        if len(sys.argv) > 1 and "build" in sys.argv[0] and "--wheel" in sys.argv:
-            if "--no-isolation" not in sys.argv:
-                sys.argv.append("--no-isolation")
         EOF
-        sudo cp "$SITE_PACKAGES/sitecustomize.py" /usr/lib/python3.*/sitecustomize.py 2>/dev/null || true
 
         P4A_PATH=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
         mkdir -p /tmp/p4a_local
         cp -r "$P4A_PATH" /tmp/p4a_local/
         rm -rf /tmp/p4a_local/pythonforandroid/recipes/reportlab
+
+        # حقن --no-isolation مباشرة داخل كود p4a لكل عمليات بناء wheel
+        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
+          sed -i "s/'--wheel'/'--wheel', '--no-isolation'/g" {} +
+        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
+          sed -i 's/"--wheel"/"--wheel", "--no-isolation"/g' {} +
+
         cat << 'EOF' > /tmp/p4a_local/setup.py
         from setuptools import setup, find_packages
         install_reqs = ["wheel", "Cython<3.2"]
