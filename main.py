@@ -1,21 +1,5 @@
 # -*- coding: utf-8 -*-
-
-import csvimport sys
-import traceback
-
-def _global_excepthook(exctype, value, tb):
-    err_msg = "".join(traceback.format_exception(exctype, value, tb))
-    for path in ("/storage/emulated/0/Download/crash_log.txt", "/sdcard/Download/crash_log.txt"):
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(err_msg)
-            break
-        except Exception:
-            pass
-    sys.__excepthook__(exctype, value, tb)
-
-sys.excepthook = _global_excepthook
-
+import csv
 import os
 import re
 import sqlite3
@@ -288,10 +272,16 @@ class AccountingApp(App):
             traceback.print_exc()
             print("خطأ طلب الصلاحية:", e)
 
-    def on_start(self):
-        if platform == 'android' and not self._has_all_files_permission():
-            self._request_all_files_permission()
-            return
+        def on_start(self):
+            import database as db
+            ok = db_init(show_ui_errors=True)
+            if ok:
+                self._route_start_screen()
+    
+            if platform == 'android' and not self._has_all_files_permission():
+                from kivy.clock import Clock
+                Clock.schedule_once(lambda dt: self._request_all_files_permission(), 1.5)
+    
 
         import database as db
         ok = db_init(show_ui_errors=True)
