@@ -40,7 +40,7 @@ jobs:
         pip install "pip==24.2" wheel "setuptools<71.0.0"
         pip install buildozer python-for-android "Cython>=0.29,<3.2"
 
-    - name: Patch pip & prepare local p4a (no-isolation + pure reportlab)
+    - name: Patch pip & prepare local p4a (no-isolation + wheel + pure reportlab)
       run: |
         SITE_PACKAGES=$(python -c "import site; print(site.getsitepackages()[0])")
         cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
@@ -56,11 +56,17 @@ jobs:
         cp -r "$P4A_PATH" /tmp/p4a_local/
         rm -rf /tmp/p4a_local/pythonforandroid/recipes/reportlab
 
-        # حقن --no-isolation مباشرة داخل كود p4a لكل عمليات بناء wheel
+        # 1) إضافة wheel إلى أدوات hostpython3
         find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i "s/'--wheel'/'--wheel', '--no-isolation'/g" {} +
+          sed -i "s/'pip', 'setuptools'/'pip', 'setuptools', 'wheel'/g" {} +
         find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
-          sed -i 's/"--wheel"/"--wheel", "--no-isolation"/g' {} +
+          sed -i 's/"pip", "setuptools"/"pip", "setuptools", "wheel"/g' {} +
+
+        # 2) حقن --no-isolation مع --skip-dependency-check لكل عمليات بناء wheel
+        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
+          sed -i "s/'--wheel'/'--wheel', '--no-isolation', '--skip-dependency-check'/g" {} +
+        find /tmp/p4a_local/pythonforandroid -name "*.py" -exec \
+          sed -i 's/"--wheel"/"--wheel", "--no-isolation", "--skip-dependency-check"/g' {} +
 
         cat << 'EOF' > /tmp/p4a_local/setup.py
         from setuptools import setup, find_packages
