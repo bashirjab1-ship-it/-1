@@ -1,7 +1,7 @@
 [app]
-title = 1النظام المحاسبي تخليص
-package.name = accont2
-package.domain = com.bas*
+title = النظام المحاسبي تخليص
+package.name = accont
+package.domain = com.bashirjab
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
 version = 0.1
