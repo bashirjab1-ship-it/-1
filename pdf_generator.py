@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import os
 from datetime import datetime
 
@@ -12,10 +13,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.pagesizes import A4, landscape
 
-# ============ بيانات الشركة ============
-# في أعلى الملف — احذف الثوابت القديمة واستبدلها بـ:
-
-# قيم افتراضية احتياطية
+# ═══════════════════════════════════════════════════════════
+#   بيانات الشركة (قيم افتراضية — تُحدَّث من DB عند التوليد)
+# ═══════════════════════════════════════════════════════════
 COMPANY_NAME_AR = "النبيل لخدمات الشحن والتخليص الجمركي"
 COMPANY_NAME_AR_SHORT = "النبيل للشحن والتخليص"
 COMPANY_NAME_AR_LINE1 = "النبيل لخدمات الشحن"
@@ -27,7 +27,7 @@ COMPANY_PHONE_SHORT = "777400606 | 730200033"
 
 
 def _refresh_company_data():
-    """يُحدّث المتغيرات العامة من قاعدة البيانات"""
+    """يُحدّث المتغيرات العامة من قاعدة البيانات (يُستدعى عند التوليد فقط)"""
     global COMPANY_NAME_AR, COMPANY_NAME_AR_SHORT
     global COMPANY_NAME_AR_LINE1, COMPANY_NAME_AR_LINE2
     global COMPANY_NAME_EN, COMPANY_NAME_EN_SUB
@@ -45,14 +45,23 @@ def _refresh_company_data():
     except Exception as e:
         print("⚠️ تعذر تحديث بيانات الشركة:", e)
 
-# ============ مسار الخط ============
-from kivy.resources import resource_find
+
+# ═══════════════════════════════════════════════════════════
+#   مسار الخط (يُحسب عند الحاجة — وليس عند الاستيراد)
+# ═══════════════════════════════════════════════════════════
+FONT_PATH = None
+FONT_BOLD_PATH = None
+
 
 def _get_pdf_font(bold=False):
+    from kivy.resources import resource_find
     target = 'fonts/Amiri-Bold.ttf' if bold else 'fonts/Amiri-Regular.ttf'
-    p = resource_find(target)
-    if p and os.path.exists(p):
-        return p
+    try:
+        p = resource_find(target)
+        if p and os.path.exists(p):
+            return p
+    except Exception:
+        pass
     base = os.path.dirname(os.path.abspath(__file__))
     local_p = os.path.join(base, target)
     if os.path.exists(local_p):
@@ -66,99 +75,170 @@ def _get_pdf_font(bold=False):
             return sys_font
     return None
 
-FONT_PATH = _get_pdf_font(bold=False)
-FONT_BOLD_PATH = _get_pdf_font(bold=True) or FONT_PATH
 
-# مجلد حفظ PDF (متوافق مع أندرويد 14)
-try:
-    PDF_FOLDER = "/storage/emulated/0/الفواتير"
-    os.makedirs(PDF_FOLDER, exist_ok=True)
-except Exception:
+def _ensure_fonts():
+    """يحسب مسار الخط مرة واحدة عند أول استخدام"""
+    global FONT_PATH, FONT_BOLD_PATH
+    if FONT_PATH is None:
+        FONT_PATH = _get_pdf_font(bold=False)
+    if FONT_BOLD_PATH is None:
+        FONT_BOLD_PATH = _get_pdf_font(bold=True) or FONT_PATH
+
+
+# ═══════════════════════════════════════════════════════════
+#   مجلد حفظ PDF (يُحسب عند الحاجة — وليس عند الاستيراد)
+# ═══════════════════════════════════════════════════════════
+PDF_FOLDER = None
+
+
+def _get_pdf_folder():
+    """يعيد مجلد حفظ PDF (يُنشئه إن لم يكن موجوداً)"""
+    global PDF_FOLDER
+    if PDF_FOLDER:
+        try:
+            os.makedirs(PDF_FOLDER, exist_ok=True)
+            return PDF_FOLDER
+        except Exception:
+            PDF_FOLDER = None
+
+    candidates = []
+    # 1) بجانب قاعدة البيانات (مثالي لتوحيد الملفات)
+    try:
+        import database as db
+        db._init_paths()
+        if db.DB_FOLDER:
+            candidates.append(os.path.join(db.DB_FOLDER, "الفواتير"))
+    except Exception as e:
+        print("⚠️ تعذر تحديد مجلد PDF من DB:", e)
+
+    # 2) المسار العام (إن كانت الصلاحية ممنوحة)
+    candidates.append("/storage/emulated/0/الفواتير")
+
+    # 3) تخزين التطبيق الخاص
     try:
         from android.storage import app_storage_path
-        PDF_FOLDER = os.path.join(app_storage_path(), "الفواتير")
-    except ImportError:
-        PDF_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "الفواتير")
-    os.makedirs(PDF_FOLDER, exist_ok=True)
+        candidates.append(os.path.join(app_storage_path(), "الفواتير"))
+    except Exception:
+        pass
 
-
-
-# ============ تسجيل الخط العربي ============
-def register_font():
+    # 4) بجانب ملفات البرنامج (سطح المكتب)
     try:
-        pdfmetrics.registerFont(TTFont('Amiri', FONT_PATH))
+        candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "الفواتير"))
+    except Exception:
+        pass
+
+    for folder in candidates:
         try:
-            pdfmetrics.registerFont(TTFont('Amiri-Bold', FONT_BOLD_PATH))
-        except:
-            pass
+            os.makedirs(folder, exist_ok=True)
+            test_file = os.path.join(folder, ".write_test")
+            with open(test_file, "w") as f:
+                f.write("ok")
+            os.remove(test_file)
+            PDF_FOLDER = folder
+            print("📁 PDF_FOLDER =", PDF_FOLDER)
+            return PDF_FOLDER
+        except Exception:
+            continue
+
+    # ملاذ أخير
+    PDF_FOLDER = os.getcwd()
+    return PDF_FOLDER
+
+
+# ═══════════════════════════════════════════════════════════
+#   تسجيل الخط العربي
+# ═══════════════════════════════════════════════════════════
+def register_font():
+    _ensure_fonts()
+    try:
+        if FONT_PATH:
+            pdfmetrics.registerFont(TTFont('Amiri', FONT_PATH))
+        if FONT_BOLD_PATH and FONT_BOLD_PATH != FONT_PATH:
+            try:
+                pdfmetrics.registerFont(TTFont('Amiri-Bold', FONT_BOLD_PATH))
+            except Exception:
+                pass
         return True
     except Exception as e:
         print("خطأ في تسجيل الخط:", e)
         return False
 
 
-# ============ دالة التعريب ============
+# ═══════════════════════════════════════════════════════════
+#   دالة التعريب
+# ═══════════════════════════════════════════════════════════
 def ar_pdf(text):
     if not text:
         return ""
     try:
         return get_display(arabic_reshaper.reshape(str(text)))
-    except:
+    except Exception:
         return str(text)
 
-# ============ الألوان ============
 
-COLOR_BG = HexColor('#F8FAFC')
-COLOR_CARD = HexColor('#EEF2F7')
-COLOR_BORDER = HexColor('#B8C4D4')
-COLOR_HEADER = HexColor('#0F2C4C')
-COLOR_TEXT_DARK = HexColor('#0F2C4C')
-COLOR_TEXT_GRAY = HexColor('#5A6B7D')
-COLOR_TEXT_LIGHT = HexColor('#FFFFFF')
-COLOR_GOLD = HexColor('#C9A227')
-COLOR_GOLD_LIGHT = HexColor('#E8D9A8')
-COLOR_RED = HexColor('#C0392B')
-COLOR_GREEN = HexColor('#1E8449')
-COLOR_LINE = HexColor('#D6DEE8')
+# ═══════════════════════════════════════════════════════════
+#   الألوان — نصوص hex (تُحوَّل عند الاستخدام إن لزم)
+#   ⚠️ مهم: لا نستدعي HexColor هنا لتفادي انهيار الاستيراد
+# ═══════════════════════════════════════════════════════════
+COLOR_BG = '#F8FAFC'
+COLOR_CARD = '#EEF2F7'
+COLOR_BORDER = '#B8C4D4'
+COLOR_HEADER = '#0F2C4C'
+COLOR_TEXT_DARK = '#0F2C4C'
+COLOR_TEXT_GRAY = '#5A6B7D'
+COLOR_TEXT_LIGHT = '#FFFFFF'
+COLOR_GOLD = '#C9A227'
+COLOR_GOLD_LIGHT = '#E8D9A8'
+COLOR_RED = '#C0392B'
+COLOR_GREEN = '#1E8449'
+COLOR_LINE = '#D6DEE8'
 
 
-# ============ دوال مساعدة ============
+def _color(c):
+    """يحوّل hex string إلى HexColor عند الحاجة"""
+    if isinstance(c, str):
+        return HexColor(c)
+    return c
+
+
+# ═══════════════════════════════════════════════════════════
+#   دوال مساعدة
+# ═══════════════════════════════════════════════════════════
 def draw_text_right(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
     c.setFont(font, size)
-    c.setFillColor(color)
+    c.setFillColor(_color(color))
     c.drawRightString(x, y, ar_pdf(text))
 
 
 def draw_text_left(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
     c.setFont(font, size)
-    c.setFillColor(color)
+    c.setFillColor(_color(color))
     c.drawString(x, y, ar_pdf(text))
 
 
 def draw_text_center(c, text, x, y, font='Amiri', size=12, color=COLOR_TEXT_DARK):
     c.setFont(font, size)
-    c.setFillColor(color)
+    c.setFillColor(_color(color))
     c.drawCentredString(x, y, ar_pdf(text))
 
 
 def draw_rect(c, x, y, width, height, fill_color=None, border_color=None, border_width=1):
     if fill_color:
-        c.setFillColor(fill_color)
+        c.setFillColor(_color(fill_color))
         c.rect(x, y, width, height, fill=1, stroke=0)
     if border_color:
-        c.setStrokeColor(border_color)
+        c.setStrokeColor(_color(border_color))
         c.setLineWidth(border_width)
         c.rect(x, y, width, height, fill=0, stroke=1)
 
 
 def draw_line(c, x1, y1, x2, y2, color=COLOR_LINE, width=1):
-    c.setStrokeColor(color)
+    c.setStrokeColor(_color(color))
     c.setLineWidth(width)
     c.line(x1, y1, x2, y2)
 
 
 def wrap_text(text, font_name, font_size, max_width):
-    """يقسم النص إلى قائمة أسطر بحيث لا يتجاوز كل سطر العرض المحدد"""
     if not text:
         return [""]
     text = str(text)
@@ -179,18 +259,22 @@ def wrap_text(text, font_name, font_size, max_width):
     return lines
 
 
-# ============ شعار الشركة ============
+# ═══════════════════════════════════════════════════════════
+#   شعار الشركة
+# ═══════════════════════════════════════════════════════════
 def draw_logo(c, cx, cy, size=22):
-    c.setFillColor(COLOR_GOLD)
-    c.setStrokeColor(COLOR_HEADER)
+    c.setFillColor(_color(COLOR_GOLD))
+    c.setStrokeColor(_color(COLOR_HEADER))
     c.setLineWidth(1.5)
     c.circle(cx, cy, size, fill=1, stroke=1)
-    c.setFillColor(COLOR_TEXT_LIGHT)
+    c.setFillColor(_color(COLOR_TEXT_LIGHT))
     c.setFont('Amiri', 22)
     c.drawCentredString(cx, cy - 8, ar_pdf("ن"))
 
 
-# ============ رأس الصفحة الكامل ============
+# ═══════════════════════════════════════════════════════════
+#   رأس الصفحة الكامل
+# ═══════════════════════════════════════════════════════════
 def draw_header(c, width, height, title):
     header_height = 78
     draw_rect(c, 0, height - header_height, width, header_height,
@@ -222,7 +306,9 @@ def draw_header(c, width, height, title):
     return title_y - title_height - 12
 
 
-# ============ تذييل الصفحة ============
+# ═══════════════════════════════════════════════════════════
+#   تذييل الصفحة
+# ═══════════════════════════════════════════════════════════
 def draw_footer(c, width, print_datetime=None):
     if print_datetime is None:
         print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
@@ -235,9 +321,9 @@ def draw_footer(c, width, print_datetime=None):
                    40, 16, size=9, color=COLOR_TEXT_GRAY)
 
 
-# ========================================================
-#   دوال مساعدة للفاتورة
-# ========================================================
+# ═══════════════════════════════════════════════════════════
+#   بطاقة معلومات الفاتورة
+# ═══════════════════════════════════════════════════════════
 def draw_unified_info_card(c, x, y_top, width, invoice_data, client_name):
     card_height = 72
     card_y = y_top - card_height
@@ -299,20 +385,20 @@ def draw_compact_table_header(c, x, y_top, width, headers, widths, height=26):
     return header_y, positions
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   1. الفاتورة
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_invoice_pdf(invoice_data, client_name, filename=None):
     register_font()
-    _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
-    
+    _refresh_company_data()
+
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_name = (client_name or "عميل").replace(' ', '_')
         filename = "فاتورة_{}_{}.pdf".format(safe_name, timestamp)
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=A4)
     width, height = A4
@@ -362,7 +448,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             desc, amount = str(item), ''
 
         if current_y - row_h < 200:
-            c.setStrokeColor(COLOR_BORDER)
+            c.setStrokeColor(_color(COLOR_BORDER))
             c.setLineWidth(0.8)
             c.rect(table_x, current_y, table_width,
                    table_top - current_y, fill=0, stroke=1)
@@ -397,7 +483,6 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             draw_text_center(c, val, col_centers[i], row_y + 8,
                              size=12, color=color)
 
-    # صف السائقين
     if drivers:
         drv_ratios = [0.52, 0.30, 0.18]
         drv_widths = [table_width * r for r in drv_ratios]
@@ -425,7 +510,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
             return hy, centers
 
         if current_y - row_h < 200:
-            c.setStrokeColor(COLOR_BORDER)
+            c.setStrokeColor(_color(COLOR_BORDER))
             c.setLineWidth(0.8)
             c.rect(table_x, current_y, table_width,
                    table_top - current_y, fill=0, stroke=1)
@@ -444,7 +529,7 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
 
         for idx_d, drv in enumerate(drivers):
             if current_y - row_h < 200:
-                c.setStrokeColor(COLOR_BORDER)
+                c.setStrokeColor(_color(COLOR_BORDER))
                 c.setLineWidth(0.8)
                 c.rect(table_x, current_y, table_width,
                        table_top - current_y, fill=0, stroke=1)
@@ -560,22 +645,20 @@ def generate_invoice_pdf(invoice_data, client_name, filename=None):
     return filepath
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   2. سند القبض
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_receipt_pdf(receipt_data, client_name, filename=None):
     register_font()
-    
-    
-    _refresh_company_data()   # 🔧 أضف هذا في بداية كل دالة
-    
+    _refresh_company_data()
+
     print_datetime = datetime.now().strftime("%Y-%m-%d  %H:%M")
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_name = (client_name or "عميل").replace(' ', '_')
         filename = "سند_قبض_{}_{}.pdf".format(safe_name, timestamp)
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=A4)
     width, height = A4
@@ -641,9 +724,9 @@ def generate_receipt_pdf(receipt_data, client_name, filename=None):
     return filepath
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   عناصر مشتركة لكشوف الحساب
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def draw_statement_header_simple(c, width, height, title,
                                   client_name=None, period_text=None):
     header_height = 58
@@ -698,16 +781,15 @@ def draw_statement_footer(c, width):
 
 
 def _safe_opening(opening):
-    """تحويل آمن لقيمة الرصيد الافتتاحي إلى float"""
     try:
         return float(opening) if opening is not None else 0.0
     except (TypeError, ValueError):
         return 0.0
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   3. كشف حساب عميل
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                             balance, period_text=None, filename=None,
                             opening=None, opening_year=None):
@@ -720,18 +802,14 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         filename = "كشف_حساب_{}_{}.pdf".format(safe_name, timestamp)
 
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=A4)
     width, height = A4
 
-    # ✅ تجهيز الرصيد الافتتاحي
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # ✅ إعادة ترتيب أعمدة كل صف ليطابق الترتيب الجديد:
-    #    القديم: (date, doc_no, stmt_no, center, desc, amount, type)
-    #    الجديد: (date, doc_no, type, stmt_no, center, desc, amount)
     reordered_rows = []
     for row in rows:
         if len(row) >= 7:
@@ -742,39 +820,31 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
             reordered_rows.append(row)
     rows = reordered_rows
 
-    # ✅ إدراج صف الرصيد الافتتاحي في أعلى الصفوف (بالترتيب الجديد)
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
         opening_row = (
-            "—",                                      # date
-            "—",                                      # doc_no
-            "افتتاحي",                                # rtype    ← المركز 3
-            "—",                                      # stmt_no
-            "—",                                      # center
-            "رصيد افتتاحي (سنة {})".format(year_txt), # desc     ← المركز 6
-            "{:,.2f}".format(abs(opening_val)),       # amount   ← المركز 7
+            "—", "—", "افتتاحي", "—", "—",
+            "رصيد افتتاحي (سنة {})".format(year_txt),
+            "{:,.2f}".format(abs(opening_val)),
         )
         rows = [opening_row] + list(rows)
 
-    # ─── رأس الصفحة ───
     y = draw_statement_header_simple(c, width, height, "كشف حساب عميل",
                                      client_name=client_name,
                                      period_text=period_text)
 
-    # ─── الجدول ───
     table_x = 30
     table_width = width - 60
     header_height = 30
 
-    # ✅ الترتيب الجديد: النوع في المركز الثالث (بجانب رقم المستند)
     col_widths = [
-        table_width * 0.13,  # التاريخ
-        table_width * 0.15,  # رقم المستند
-        table_width * 0.11,  # النوع          ← 🆕
-        table_width * 0.10,  # رقم البيان
-        table_width * 0.12,  # المركز
-        table_width * 0.27,  # التفاصيل
-        table_width * 0.12,  # المبلغ
+        table_width * 0.13,
+        table_width * 0.15,
+        table_width * 0.11,
+        table_width * 0.10,
+        table_width * 0.12,
+        table_width * 0.27,
+        table_width * 0.12,
     ]
     headers = ["التاريخ", "رقم المستند", "النوع",
                "رقم البيان", "المركز", "التفاصيل", "المبلغ"]
@@ -809,11 +879,9 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                                            period_text=period_text)
         return draw_table_header(hy)
 
-    # ─── رسم الصفوف ───
     for idx, row in enumerate(rows):
         is_opening_row = (has_opening and idx == 0)
 
-        # التفاصيل الآن في العمود 5 (بعد إعادة الترتيب)
         details_text = row[5] if len(row) > 5 and row[5] else "—"
         wrapped_lines = wrap_text(details_text, 'Amiri', 10,
                                    col_widths[5] - 8)
@@ -835,33 +903,24 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
         draw_line(c, table_x, row_y, table_x + table_width, row_y,
                   color=COLOR_LINE, width=0.3)
 
-        # ─── رسم بقية الخلايا (بدون التفاصيل) ───
         for i, item in enumerate(row):
             if i == 5:
-                continue  # التفاصيل تُرسم بشكل منفصل
-
+                continue
             if item is None or item == "":
                 item = "—"
-
             _, col_center, _ = col_positions[i]
-
-            # ✅ ألوان
             if is_opening_row:
                 color = COLOR_GOLD
-            elif i == 2:  # النوع الآن في العمود 2
+            elif i == 2:
                 color = COLOR_GREEN if "سند" in str(item) else COLOR_RED
             else:
                 color = COLOR_TEXT_DARK
-
-            # ✅ المبلغ الآن في العمود 6
             if i == 6 and isinstance(item, (int, float)):
                 item = "{:,.2f}".format(item)
-
             text_y = row_y + (row_height / 2) - 4
             draw_text_center(c, str(item), col_center, text_y,
                              size=10, color=color)
 
-        # ─── التفاصيل في العمود 5 ───
         _, details_col_center, details_w = col_positions[5]
         details_x = details_col_center + (details_w / 2) - 4
         start_y = row_y + row_height - 15
@@ -872,15 +931,13 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
             draw_text_right(c, line, details_x, ly,
                             size=10, color=details_color)
 
-    # ✅ إطار الجدول
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
 
     current_y -= 15
 
-    # ─── ملخص ───
     if current_y - 80 < 50:
         header_y = new_page("ملخص الحساب")
         current_y = header_y - 15
@@ -930,7 +987,7 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
                      summary_x + summary_width * 0.17, summary_y + 14,
                      size=15, color=status_color)
 
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.5)
     c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
     c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
@@ -941,9 +998,9 @@ def generate_statement_pdf(client_name, rows, total_invoices, total_receipts,
     return filepath
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   4. تقرير الأرصدة
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_balances_pdf(report_data, filename=None):
     register_font()
     _refresh_company_data()
@@ -954,7 +1011,7 @@ def generate_balances_pdf(report_data, filename=None):
         filename = "تقرير_الأرصدة_{}.pdf".format(timestamp)
 
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=landscape(A4))
     width, height = landscape(A4)
@@ -1114,7 +1171,7 @@ def generate_balances_pdf(report_data, filename=None):
         if debit_val > 0:
             try:
                 v = "{:,.2f}".format(debit_val)
-            except:
+            except Exception:
                 v = str(debit_val)
             draw_text_center(c, v, x_debit + debit_w / 2, y - row_h + 9,
                              size=9, color=COLOR_GREEN)
@@ -1123,7 +1180,7 @@ def generate_balances_pdf(report_data, filename=None):
         if credit_val > 0:
             try:
                 v = "{:,.2f}".format(credit_val)
-            except:
+            except Exception:
                 v = str(credit_val)
             draw_text_center(c, v, x_credit + credit_w / 2, y - row_h + 9,
                              size=9, color=COLOR_RED)
@@ -1177,7 +1234,7 @@ def generate_balances_pdf(report_data, filename=None):
         if total_debit > 0:
             try:
                 v = "{:,.2f}".format(total_debit)
-            except:
+            except Exception:
                 v = str(total_debit)
             draw_text_center(c, v, x_debit + debit_w / 2, y_total + 10,
                              size=10, color=COLOR_GREEN)
@@ -1186,7 +1243,7 @@ def generate_balances_pdf(report_data, filename=None):
         if total_credit > 0:
             try:
                 v = "{:,.2f}".format(total_credit)
-            except:
+            except Exception:
                 v = str(total_credit)
             draw_text_center(c, v, x_credit + credit_w / 2, y_total + 10,
                              size=10, color=COLOR_RED)
@@ -1264,9 +1321,9 @@ def generate_balances_pdf(report_data, filename=None):
     return filepath
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   5. كشف حساب مورد
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_supplier_statement_pdf(supplier_name, rows,
                                      total_expenses, total_payments,
                                      balance, period_text=None,
@@ -1281,26 +1338,21 @@ def generate_supplier_statement_pdf(supplier_name, rows,
         filename = "كشف_مورد_{}_{}.pdf".format(safe_name, timestamp)
 
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=A4)
     width, height = A4
 
-    # ✅ تجهيز الرصيد الافتتاحي
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # ✅ إدراج صف الافتتاحي
-    #    ترتيب الأعمدة: [التاريخ, رقم المستند, النوع, البيان, مدين, دائن]
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
         opening_row = (
-            "—",                                          # date
-            "—",                                          # doc_no
-            "افتتاحي",                                    # ttype
-            "رصيد افتتاحي (سنة {})".format(year_txt),     # desc
-            opening_val if opening_val > 0 else 0,        # debit
-            abs(opening_val) if opening_val < 0 else 0,   # credit
+            "—", "—", "افتتاحي",
+            "رصيد افتتاحي (سنة {})".format(year_txt),
+            opening_val if opening_val > 0 else 0,
+            abs(opening_val) if opening_val < 0 else 0,
         )
         rows = [opening_row] + list(rows)
 
@@ -1412,7 +1464,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
             draw_text_right(c, line, details_x, ly,
                             size=10, color=details_color)
 
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
@@ -1467,7 +1519,7 @@ def generate_supplier_statement_pdf(supplier_name, rows,
                      summary_x + summary_width * 0.17, summary_y + 14,
                      size=15, color=status_color)
 
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.5)
     c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
     c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
@@ -1478,9 +1530,9 @@ def generate_supplier_statement_pdf(supplier_name, rows,
     return filepath
 
 
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 #   6. كشف حساب مدين لي
-# ========================================================
+# ═══════════════════════════════════════════════════════════
 def generate_debtor_statement_pdf(debtor_name, rows,
                                     total_debit, total_credit,
                                     balance, period_text=None,
@@ -1495,26 +1547,21 @@ def generate_debtor_statement_pdf(debtor_name, rows,
         filename = "كشف_مدين_{}_{}.pdf".format(safe_name, timestamp)
 
     filename = filename.replace('/', '_').replace('\\', '_')
-    filepath = os.path.join(PDF_FOLDER, filename)
+    filepath = os.path.join(_get_pdf_folder(), filename)
 
     c = canvas.Canvas(filepath, pagesize=A4)
     width, height = A4
 
-    # ✅ تجهيز الرصيد الافتتاحي
     opening_val = _safe_opening(opening)
     has_opening = abs(opening_val) > 0.001
 
-    # ✅ إدراج صف الافتتاحي
-    #    ترتيب الأعمدة: [التاريخ, رقم المستند, النوع, البيان, مدين, دائن]
     if has_opening:
         year_txt = str(opening_year) if opening_year else ""
         opening_row = (
-            "—",                                          # date
-            "—",                                          # doc_no
-            "افتتاحي",                                    # ttype
-            "رصيد افتتاحي (سنة {})".format(year_txt),     # desc
-            opening_val if opening_val > 0 else 0,        # debit (قرض)
-            abs(opening_val) if opening_val < 0 else 0,   # credit (سداد)
+            "—", "—", "افتتاحي",
+            "رصيد افتتاحي (سنة {})".format(year_txt),
+            opening_val if opening_val > 0 else 0,
+            abs(opening_val) if opening_val < 0 else 0,
         )
         rows = [opening_row] + list(rows)
 
@@ -1626,7 +1673,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
             draw_text_right(c, line, details_x, ly,
                             size=10, color=details_color)
 
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.8)
     c.rect(table_x, current_y, table_width,
            header_y + header_height - current_y, fill=0, stroke=1)
@@ -1681,7 +1728,7 @@ def generate_debtor_statement_pdf(debtor_name, rows,
                      summary_x + summary_width * 0.17, summary_y + 14,
                      size=15, color=status_color)
 
-    c.setStrokeColor(COLOR_BORDER)
+    c.setStrokeColor(_color(COLOR_BORDER))
     c.setLineWidth(0.5)
     c.line(mid1, summary_y + 8, mid1, summary_y + summary_height - 8)
     c.line(mid2, summary_y + 8, mid2, summary_y + summary_height - 8)
