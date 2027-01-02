@@ -1,78 +1,30 @@
-name: Build Kivy APK
+[app]
+title = النظام المحاسبي تخليص
+package.name = accont
+package.domain = com.bashirjab
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
+version = 0.1
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+requirements = python3,kivy==2.3.0,pyjnius,pillow,openpyxl,arabic-reshaper,python-bidi,plyer,fpdf2
 
-jobs:
-  build:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
+orientation = portrait
+fullscreen = 0
 
-    container:
-      image: kivy/buildozer:latest
-      options: --privileged
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE
+android.api = 34
+android.minapi = 24
+android.ndk = 25b
+android.ndk_api = 24
+android.accept_sdk_license = True
+android.use_aapt2 = True
+android.enable_androidx = True
+android.gradle_dependencies = androidx.core:core:1.12.0
+android.archs = arm64-v8a
+android.skip_update = True
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+p4a.branch = v2024.01.21
 
-      - name: Cache buildozer & gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            .buildozer
-            ~/.gradle
-          key: buildozer-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
-          restore-keys: |
-            buildozer-v2-${{ runner.os }}-
-            buildozer-${{ runner.os }}-
-
-      - name: Pre-install Android SDK build-tools
-        run: |
-          set -e
-          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR"
-
-          SDKMANAGER=""
-          for candidate in \
-            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
-            "$SDK_DIR/cmdline-tools/bin/sdkmanager" \
-            "$SDK_DIR/tools/bin/sdkmanager"; do
-            if [ -x "$candidate" ]; then
-              SDKMANAGER="$candidate"
-              break
-            fi
-          done
-
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses || true
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
-          fi
-
-      - name: Build APK
-        env:
-          ANDROID_SDK_ROOT: /github/home/.buildozer/android/platform/android-sdk
-          ANDROID_HOME: /github/home/.buildozer/android/platform/android-sdk
-        run: |
-          set -o pipefail
-          mkdir -p logs
-          yes | buildozer android debug 2>&1 | tee logs/buildozer.log
-          ls -lh bin/*.apk
-
-      - name: Upload failure log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: buildozer-failure-log
-          path: logs/buildozer.log
-          if-no-files-found: ignore
-
-      - name: Upload APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: AlNabeel-Accounting-APK
-          path: bin/*.apk
-          if-no-files-found: error
+[buildozer]
+log_level = 2
+warn_on_root = 1
