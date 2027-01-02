@@ -20,7 +20,8 @@ android.accept_sdk_license = True
 android.use_aapt2 = True
 android.enable_androidx = True
 android.gradle_dependencies = androidx.core:core:1.12.0
-android.archs = arm64-v8a
+# ✅ التعديل المهم: دعم 64 بت و 32 بت معاً
+android.archs = arm64-v8a, armeabi-v7a
 android.skip_update = True
 
 p4a.branch = v2024.01.21
