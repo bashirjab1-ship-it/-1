@@ -22,6 +22,9 @@ android.enable_androidx = True
 android.gradle_dependencies = androidx.core:core:1.12.0
 android.archs = arm64-v8a
 android.build_tools_version = 34.0.0
+android.skip_update = False
+
+p4a.branch = master
 
 [buildozer]
 log_level = 2
