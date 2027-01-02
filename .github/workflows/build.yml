@@ -39,7 +39,7 @@ jobs:
       - name: Install Buildozer, p4a & Cython
         run: |
           python -m pip install --upgrade pip==24.2 wheel "setuptools<71.0.0"
-          pip install buildozer==1.6.1 python-for-android cython==0.29.36
+          pip install buildozer==1.6.0 python-for-android cython==0.29.36
           buildozer --version
           python -c "import pythonforandroid; print(pythonforandroid.__file__)" || true
 
