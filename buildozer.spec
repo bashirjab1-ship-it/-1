@@ -6,8 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
 version = 0.1
 
-requirements = python3,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer
-
+requirements = python3,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer,fpdf2
 
 orientation = portrait
 fullscreen = 0
@@ -23,9 +22,6 @@ android.enable_androidx = True
 android.gradle_dependencies = androidx.core:core:1.12.0
 android.archs = arm64-v8a
 android.build_tools_version = 34.0.0
-android.skip_update = False
-
-p4a.branch = master
 
 [buildozer]
 log_level = 2
