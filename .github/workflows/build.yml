@@ -78,6 +78,9 @@ jobs:
           ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
           ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
         run: |
+          rm -rf .buildozer/android/platform/build-*/dists/*/build/intermediates \
+                 .buildozer/android/platform/build-*/packages/pillow* \
+                 .buildozer/android/platform/build-*/packages/reportlab* || true
           buildozer android debug
           ls -lh bin/*.apk
 
