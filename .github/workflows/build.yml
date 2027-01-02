@@ -36,12 +36,11 @@ jobs:
             libfreetype6-dev libjpeg-dev \
             libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
 
-      - name: Install Buildozer, p4a & Cython
+      - name: Install Buildozer & Cython
         run: |
           python -m pip install --upgrade pip==24.2 wheel "setuptools<71.0.0"
-          pip install buildozer==1.6.0 python-for-android cython==0.29.36
+          pip install buildozer==1.6.0 cython==0.29.36
           buildozer --version
-          python -c "import pythonforandroid; print(pythonforandroid.__file__)" || true
 
       - name: Setup Android SDK links
         run: |
@@ -75,16 +74,29 @@ jobs:
 
           ls -la "$SDK_DIR/tools/bin/sdkmanager"
 
+      - name: Prepare clean p4a & patch jnius recipe if needed
+        run: |
+          rm -rf .buildozer/android/platform/build-* || true
+          P4A_DIR="$HOME/.buildozer/android/platform/python-for-android"
+          if [ -d "$P4A_DIR/pythonforandroid/recipes/jnius" ]; then
+            grep -rn "1\.7\.0" "$P4A_DIR/pythonforandroid/recipes/jnius" || true
+            python3 - <<'PY'
+from pathlib import Path
+p = Path.home() / ".buildozer/android/platform/python-for-android/pythonforandroid/recipes/jnius/__init__.py"
+if p.exists():
+    txt = p.read_text(encoding="utf-8")
+    new_txt = txt.replace("pyjnius==1.7.0", "pyjnius>=1.8.0").replace("version = '1.7.0'", "version = '1.9.0'")
+    if new_txt != txt:
+        p.write_text(new_txt, encoding="utf-8")
+        print("Patched jnius recipe")
+PY
+          fi
+
       - name: Build APK
         env:
           ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
           ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
         run: |
-          rm -rf .buildozer/android/platform/build-*/dists/*/build/intermediates \
-                 .buildozer/android/platform/build-*/packages/pillow* \
-                 .buildozer/android/platform/build-*/packages/jnius* \
-                 .buildozer/android/platform/build-*/packages/fpdf2* \
-                 .buildozer/android/platform/build-*/packages/reportlab* || true
           buildozer android debug
           ls -lh bin/*.apk
 
