@@ -53,13 +53,12 @@ jobs:
 
       - name: Build APK
         env:
-          WARN_ON_ROOT: "0"
           ANDROID_SDK_ROOT: /github/home/.buildozer/android/platform/android-sdk
           ANDROID_HOME: /github/home/.buildozer/android/platform/android-sdk
         run: |
-          set -euo pipefail
+          set -o pipefail
           mkdir -p logs
-          buildozer android debug < /dev/null 2>&1 | tee logs/buildozer.log
+          yes | buildozer android debug 2>&1 | tee logs/buildozer.log
           ls -lh bin/*.apk
 
       - name: Upload failure log
