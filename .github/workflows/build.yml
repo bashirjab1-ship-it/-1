@@ -82,6 +82,18 @@ jobs:
           buildozer android debug 2>&1 | tee logs/buildozer.log
           ls -lh bin/*.apk
 
+      # ✅ خطوة تحقق جديدة: تفحص توقيع APK وبنياته
+      - name: Verify APK signature and ABIs
+        if: success()
+        run: |
+          APK=$(ls bin/*.apk | head -n1)
+          echo "APK: $APK"
+          BT="$HOME/.buildozer/android/platform/android-sdk/build-tools/34.0.0"
+          echo "----- apksigner verify -----"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" || true
+          echo "----- ABIs inside APK -----"
+          unzip -l "$APK" | grep -E "lib/.*\.so" | awk -F'/' '{print $2}' | sort -u
+
       - name: Upload failure log
         if: failure()
         uses: actions/upload-artifact@v4
