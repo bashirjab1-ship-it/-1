@@ -6,8 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,csv,json,db,xml,html
 version = 0.1
 
-requirements = python3,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer,pillow==10.2.0,fpdf2
-
+requirements = python3,kivy==2.3.0,pyjnius,openpyxl,arabic-reshaper,python-bidi,plyer,pillow==10.2.0,fpdf2==2.8.1
 
 orientation = portrait
 fullscreen = 0
