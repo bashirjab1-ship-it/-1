@@ -29,10 +29,12 @@ jobs:
             buildozer-${{ runner.os }}-
 
       - name: Build APK
+        env:
+          WARN_ON_ROOT: "0"
         run: |
           set -euo pipefail
           mkdir -p logs
-          buildozer android debug 2>&1 | tee logs/buildozer.log
+          yes | buildozer android debug 2>&1 | tee logs/buildozer.log
           ls -lh bin/*.apk
 
       - name: Upload failure log
